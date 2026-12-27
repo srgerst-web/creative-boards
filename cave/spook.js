@@ -1,4 +1,4 @@
-export const GAPS = { chainsHere: [30, 95], chainsElsewhere: [90, 220], odd: [80, 200], firstOdd: [45, 90], after: 7 };
+export const GAPS = { chainsHere: [30, 95], chainsElsewhere: [90, 220], odd: [80, 200], firstOdd: [45, 90], after: 7, afterVoice: 3 };
 const LASTS = { stone: 6, groan: 8, wind: 8, hush: 17 };
 export function makeSpook(chains, { haste = 1, dice = Math.random } = {}) {
   const roll = (a, b) => a + (b - a) * dice(), gap = r => roll(...r) / haste, log = []; let t = 0, wait = gap([14, 40]), odd = gap(GAPS.firstOdd), busy = -5, rest = 0, bag = [], last = '', gust = -1, lean = 1, hush = 0, live = null;
@@ -6,7 +6,7 @@ export function makeSpook(chains, { haste = 1, dice = Math.random } = {}) {
   const pick = () => { if (!bag.length) { bag = Object.keys(LASTS).sort(() => dice() - 0.5); if (bag[bag.length - 1] === last) bag.unshift(bag.pop()); } return last = bag.pop(); };
   const pan = (at, who, yaw) => { const x = at[0] - who.x, z = at[2] - who.z, d = Math.hypot(x, z) || 1; return (x * Math.cos(yaw) - z * Math.sin(yaw)) / d * 0.85; }, around = (who, a, b) => { const g = roll(0, 6.283), far = roll(a, b); return { at: [who.x + Math.sin(g) * far, 0, who.z + Math.cos(g) * far], far }; };
   function tick(dt, who, yaw, here, sound, voice) {
-    t += dt; busy -= dt; hush -= dt; if (voice) rest = GAPS.after; else rest -= dt;
+    t += dt; busy -= dt; hush -= dt; if (voice) rest = GAPS.afterVoice; else rest -= dt;
     for (const c of chains) { c.wild *= Math.exp(-dt / 8); const s = Math.sin(t * c.pace * 1 + c.turn), a = (0.010 + c.wild) * c.long; c.side[0] = c.dir[0] * a * s + c.dir[1] * a * 0.3 * Math.cos(t * c.pace * 0.83); c.side[1] = c.dir[1] * a * s - c.dir[0] * a * 0.3 * Math.cos(t * c.pace * 0.83); }
     if (gust >= 0 && (gust += dt) > 7) gust = -1; if (live) { live.p?.pan?.setTargetAtTime(pan(live.at, who, yaw), sound?.now() ?? 0, 0.12); if (busy < 0) live = null; }
     wait -= dt; odd -= dt; if (busy > 0 || rest > 0) return;

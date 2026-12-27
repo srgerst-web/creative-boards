@@ -1,4 +1,4 @@
-import { openCave } from './cave.js?v=12271745'; import { makeSound } from './sound.js?v=12271745'; import { makeMap } from './map.js?v=12271745'; import { loadPins, cleanName, cleanWords, readMine, writeMine, MINE, MOST } from './pins.js?v=12271745'; import { makeVoices } from './voices.js?v=12271745'; import { makeOpener } from './opener.js?v=12271745'; import { makeSpook } from './spook.js?v=12271745'; import { connect, hash, newId } from './store.js?v=12271745'; import { readLook, num, ramp } from './look.js?v=12271745';
+import { openCave } from './cave.js?v=12271801'; import { makeSound } from './sound.js?v=12271801'; import { makeMap } from './map.js?v=12271801'; import { loadPins, cleanName, cleanWords, readMine, writeMine, MINE, MOST } from './pins.js?v=12271801'; import { makeVoices } from './voices.js?v=12271801'; import { makeOpener } from './opener.js?v=12271801'; import { makeSpook } from './spook.js?v=12271801'; import { connect, hash, newId } from './store.js?v=12271801'; import { readLook, num, ramp } from './look.js?v=12271801';
 const $ = id => document.getElementById(id), ask = new URLSearchParams(location.hash.slice(1).replace(/&?(numbers|plain|silent|bare|phone|novoices)(?=&|$)/g, '&$1=1')), phone = matchMedia('(pointer: coarse)').matches || ask.has('phone');
 const way = 'make', cell = +(ask.get('cell') || (phone ? 0.75 : 0.5)), workers = +(ask.get('workers') || Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)));
 const bare = ask.has('bare'), canvas = $('view'), gl = canvas.getContext('webgl2', { antialias: !phone, powerPreference: 'high-performance' }), FAR = 75;
@@ -74,7 +74,7 @@ const beside = solid => {
   return [x, y - 0.2, z];
 };
 const cave = await openCave({ look: LOOK, begin: visit && beside, way, cell, fine: !ask.has('plain'), workers, onBlock }), { ground, who, info, list } = cave; let yaw = 0, pitch = 0, scale = +(ask.get('sharp') || Math.min(devicePixelRatio || 1, phone ? 1.5 : 2)), shown = 0, calls = 0;
-const pins = await loadPins(['data/pins.json?v=12271745']); const fires = list.fires.map(at => ({ at })); let opener = null, dim = 1, sight = null; const haste = +(ask.get('haste') || 1), spook = makeSpook(list.chains, { haste });
+const pins = await loadPins(['data/pins.json?v=12271801']); const fires = list.fires.map(at => ({ at })); let opener = null, dim = 1, sight = null; const haste = +(ask.get('haste') || 1), spook = makeSpook(list.chains, { haste });
 const rooms = list.order.filter(o => o[0] === 0).map(o => o[1]), air = [...list.tints[0]]; let aired = 0; const hueOf = w => { let best = 0, n = 1e9; for (const r of rooms) { const d = Math.hypot(r[0] - w[0], (r[1] - w[1]) * 1.5, r[2] - w[2]) - r[3]; if (d < n) { n = d; best = r[5]; } } return list.tints[best]; };
 function draw() {
   const now = performance.now() / 1000 % 1000, lamp = bare ? 1 : dim * spook.lamp * (1 + 0.05 * Math.sin(now * 9.1) * Math.sin(now * 2.3) + 0.035 * Math.sin(now * 17.3 + Math.sin(now * 3.7) * 2) + 0.03 * Math.sin(now * 1.1));
@@ -138,7 +138,7 @@ const stateOf = p => !p.mine || p.open ? p.state : !store ? 'Only you can see th
 $('name').onclick = () => { openMap(false); $('go').textContent = 'Keep walking'; $('line').hidden = true; $('door').classList.add('again'); $('door').hidden = false; $('credit').focus(); };
 opener = makeOpener($('door'), { haste });
 $('enter').onsubmit = e => {
-  e.preventDefault(); if ($('go').disabled) return; keep('name', $('credit').value = cleanName($('credit').value)); $('credit').blur(); wake(); sound?.enter(); opener.stop(); voices?.stop();
+  e.preventDefault(); if ($('go').disabled) return; keep('name', $('credit').value = cleanName($('credit').value)); $('credit').blur(); wake(); sound?.enter(); opener.stop(); voices?.enter();
   if (!inside) { $('line').hidden = false; setTimeout(() => $('line').hidden = true, 7000); if (touch && keep('taught') !== '1') { $('left').hidden = $('right').hidden = false; setTimeout(() => $('left').hidden = $('right').hidden = true, 9000); keep('taught', '1'); } }
   inside = true; $('door').hidden = true; $('bar').hidden = $('dev').hidden = $('keys').hidden = false; pad.hidden = !touch; if (!touch) try { canvas.requestPointerLock()?.catch?.(() => {}); } catch {}
 };
