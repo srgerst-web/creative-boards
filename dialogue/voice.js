@@ -6,14 +6,14 @@ export const SLIDERS = [
   ['pitch', 'Deeper', 'Higher', 0.82, 1.18, 1], ['size', 'Bigger', 'Smaller', 0.82, 1.18, 1],
   ['rough', 'Smooth', 'Rough', 0, 1, 0], ['haunt', 'Alive', 'Haunted', 0, 1, 0], ['far', 'Close', 'Far away', 0, 1, 0]];
 const START = {
-  helias: [1, 1, 0, 0, 0], keeper: [1, 0.95, 0.2, 0, 0.1], guards: [1, 1, 0.4, 0, 0.25], far: [1, 1, 0, 0, 0.8],
+  helias: [1, 1, 0.5, 0, 0], keeper: [1, 0.95, 0.2, 0, 0.1], guards: [1, 1, 0.4, 0, 0.25], far: [1, 1, 0, 0, 0.8],
   raised: [0.92, 0.92, 0.4, 0.6, 0.15], dark: [1, 1.02, 0, 0, 0.4], jailer: [1, 0.88, 0.3, 0.15, 0], others: [1, 1, 0, 0, 0.15] };
 // The tone that belongs to a character, whatever the sliders say. In dB: chest, middle, bite, air. Then breath, 0 to 1.
-// Helias has none: he sounds like the man who speaks him, so nothing colours him.
+// Helias stays the man who speaks him. The last 1 gives him the film finish instead: chest, near quiet words, soft s, a little grit.
 const TONE = {
-  helias: null, keeper: [1.5, -1, 1.5, -3, 0], guards: [-3, 4, 3, -3, 0], far: [0, 0, 0, 0, 0],
+  helias: [2, 0, 0, 0, 0, 1], keeper: [1.5, -1, 1.5, -3, 0], guards: [-3, 4, 3, -3, 0], far: [0, 0, 0, 0, 0],
   raised: [1, -4, 1, -4, 0.3], dark: [-1, 2, -2.5, -4, 0.4], jailer: [3, -3, 3, 1, 0], others: [0, 0, 0, 0, 0] };
-export const toneFor = id => id in TONE ? TONE[id] : [0, 0, 0, 0, 0];
+export const toneFor = id => TONE[id] || [0, 0, 0, 0, 0];
 const named = a => Object.fromEntries(SLIDERS.map((s, i) => [s[0], a[i]]));
 export const startFor = id => named(START[id] || [1, 1, 0, 0, 0]);
 export const pack = v => SLIDERS.map(s => +v[s[0]].toFixed(3)).join(' ');
@@ -134,6 +134,23 @@ function growl(x, much) {
     loud += 0.004 * (Math.abs(high) - loud); const r = dice() * 2 - 1; n1 += 0.45 * (r - n1); n2 += 0.12 * (n1 - n2);
     const edge = Math.tanh(held * (1 + 3 * much)) / (1 + 1.5 * much);
     out[i] = low2 + held + 0.5 * much * (edge - held) + 0.9 * much * loud * (n1 - n2) * (0.4 + 0.6 * (1 - beat));
+  }
+  return matched(out, x);
+}
+
+// The film finish for one real voice. First the hiss: where s and sh stick out above the rest, only the top steps back, 6 dB at most.
+// Then grit, like tape turned up too far: loud words get rough edges, quiet ones hardly any, and the pitch cannot move.
+export function film(x, much) {
+  const out = new Float32Array(x.length), drive = 1 + 9 * much, mix = 0.9 * Math.sqrt(much), lean = 0.25, rest = Math.tanh(lean);
+  let a = 0, b = 0, hiss = 0, body = 0, cut = 1, l1 = 0, l2 = 0, dc = 0;
+  for (let i = 0; i < x.length; i++) {
+    a += 0.45 * (x[i] - a); b += 0.45 * (a - b); const top = x[i] - b;
+    hiss += 0.006 * (Math.abs(top) - hiss); body += 0.0015 * (Math.abs(b) - body);
+    const want = Math.max(0.5, Math.min(1, (0.35 * body + 0.004) / (hiss + 1e-9))); cut += (want < cut ? 0.01 : 0.001) * (want - cut);
+    const y = b + top * cut; if (!much) { out[i] = y; continue; }
+    l1 += 0.33 * (y - l1); l2 += 0.33 * (l1 - l2);
+    const edge = (Math.tanh(drive * l2 + lean) - rest) / (drive * (1 - rest * rest)); dc += 0.003 * (edge - dc);
+    out[i] = y + mix * (edge - dc - l2);
   }
   return matched(out, x);
 }
