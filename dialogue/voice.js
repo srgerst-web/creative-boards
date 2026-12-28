@@ -1,5 +1,5 @@
 // Small changes to a real voice: pitch, size of the throat, roughness, something dead underneath, distance.
-import { fft, N, HOP, HANN, RATE } from './takes.js?v=4';
+import { fft, N, HOP, HANN, RATE } from './takes.js?v=5';
 
 // Where each character starts. Pitch is on top of the automatic pitch below. First numbers from Tools/voices/README.md.
 export const SLIDERS = [
@@ -13,6 +13,8 @@ const START = {
 const TONE = {
   helias: [2, 0, 0, 0, 0, 1], keeper: [1.5, -1, 1.5, -3, 0], guards: [-3, 4, 3, -3, 0], far: [0, 0, 0, 0, 0],
   raised: [1, -4, 1, -4, 0.3], dark: [-1, 2, -2.5, -4, 0.4], jailer: [3, -3, 3, 1, 0], others: [0, 0, 0, 0, 0] };
+// A character that came later brings its own numbers in the locked file: start (pitch, size, rough, haunted, far), tone (as above), target (Hz).
+export function addVoice(id, v) { if (v.start) START[id] = v.start; if (v.tone) TONE[id] = v.tone; if (v.target) TARGET[id] = v.target; }
 export const toneFor = id => TONE[id] || [0, 0, 0, 0, 0];
 const named = a => Object.fromEntries(SLIDERS.map((s, i) => [s[0], a[i]]));
 export const startFor = id => named(START[id] || [1, 1, 0, 0, 0]);

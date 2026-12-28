@@ -1,6 +1,6 @@
 // The owner's side of the board: hear the recordings that came in, cleaned up, with the clearest one already picked.
 // Nothing here changes a recording. The raw file stays as it is in Drive; the cleaning happens while you listen.
-import { SLIDERS, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=4';
+import { addVoice, SLIDERS, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=5';
 export const RATE = 48000, N = 1024, HOP = 256;
 const FRAME = 960;
 const db = v => 20 * Math.log10(v + 1e-9);
@@ -149,12 +149,24 @@ export async function finish(raw, m, how, v = { pitch: 1, size: 1, rough: 0, hau
 export function nameTakes(takes) {
   const names = {}, phones = {};
   for (const t of takes) { const [, name, number] = /^(.*\S) (\d{4,6})$/.exec(t.who) || [null, t.who, '']; t.phone = number; t.name = name === 'voice' ? '' : name; if (t.name && number) (names[number] ??= new Set()).add(t.name); }
+  // A long name was cut to make room for a line's id. The same phone's whole name, if it has sent it, takes its place.
+  for (const t of takes) if (t.phone && t.name) t.name = [...names[t.phone]].filter(n => n.startsWith(t.name)).sort((a, b) => b.length - a.length)[0];
   for (const t of takes) { if (!t.name && names[t.phone]?.size === 1) t.name = [...names[t.phone]][0]; if (t.name) (phones[t.name] ??= new Set()).add(t.phone); }
   for (const t of takes) t.who = !t.name ? t.who : phones[t.name].size > 1 && t.phone ? t.name + ' (' + t.phone + ')' : t.name;
   return takes;
 }
 
-export function start({ code, api, el, bar }) {
+// A recording of a line the old Sheet does not know came in under another id of the same character, with its real id in front of the name: "h10--Name 123456".
+export function readIds(takes) {
+  for (const t of takes) { const m = /^([a-z][a-z0-9]{0,7})--(.+)$/.exec(t.who); if (m) { t.line = m[1]; t.who = m[2]; } }
+  return takes;
+}
+
+export function start({ code, api, el, bar, arrange, seen, parts }) {
+  for (const p of parts) if (p.voice) addVoice(p.id, p.voice);
+  // Settled or not: the file says so, unless the owner pressed the button after the file was made. A press is kept beside the picks as "done <line>" = "yes <time>" or "no <time>".
+  // The file remembers in "seen" which presses it already took in, so an old press never overrules a newer file.
+  const pressed = l => { const m = picks['done ' + l.id]; return m && m !== seen[l.id] ? m.startsWith('yes') : null; }, isDone = l => pressed(l) ?? !!l.done;
   let takes = [], picks = {}, how = 'cave', now = null, ctx = null, source = null, playing = null, running = 0, turn = 0;
   let lastPlay = null, saving = null, ready = false;
   const waiting = [], heard = new Map(), get = q => fetch(api + '?code=' + encodeURIComponent(code) + q).then(r => r.json());
@@ -258,15 +270,27 @@ export function start({ code, api, el, bar }) {
   }
   async function load() {
     fresh.disabled = true; note.textContent = 'Looking for recordings...';
-    try { const r = await get('&takes=1'); if (!r.ok) throw 0; takes = nameTakes(r.takes); picks = r.picks; ready = true; sliders(); draw(); }
+    try { const r = await get('&takes=1'); if (!r.ok) throw 0; takes = nameTakes(readIds(r.takes)); picks = r.picks; ready = true; sliders(); draw(); }
     catch { note.textContent = 'Could not get the recordings. Press Check for new.'; }
     fresh.disabled = false;
+  }
+  // The button that settles a line, or brings it back.
+  function settle(box, l) {
+    box.querySelector('.settle')?.remove(); if (l.old) return;
+    const d = isDone(l), waits = pressed(l) !== null && d !== !!l.done, row = el('div', 'settle'), b = el('button', '', d ? 'Bring it back' : 'This one is done'), msg = el('p', 'msg', waits ? (d ? 'Friends still see it. It is hidden for them after the next update.' : 'Friends see it again after the next update.') : '');
+    msg.setAttribute('role', 'status'); row.append(b, msg); box.append(row);
+    b.addEventListener('click', async () => {
+      const key = 'done ' + l.id, old = picks[key], mark = (d ? 'no ' : 'yes ') + Date.now(); b.disabled = true; msg.textContent = 'Saving...';
+      try { const r = await fetch(api, { method: 'POST', body: JSON.stringify({ code, action: 'pick', line: key, take: mark }) }).then(r => r.json()); if (!r.ok) throw 0; picks[key] = mark; draw(); }
+      catch { if (old) picks[key] = old; b.disabled = false; msg.textContent = 'Could not save that. Try again.'; }
+    });
   }
   function draw() {
     stop(); if (!now || !ready) return;
     const n = now.lines.reduce((s, l) => s + takes.filter(t => t.line === l.id).length, 0);
     note.textContent = n + (n === 1 ? ' recording' : ' recordings') + ' for ' + now.title + ', ' + takes.length + ' in all.';
-    now.lines.forEach((l, i) => rack(now.box[i], l.id));
+    arrange(now, isDone);
+    now.lines.forEach((l, i) => { rack(now.box[i], l.id); settle(now.box[i], l); if (l.old) now.box[i].hidden = !takes.some(t => t.line === l.id); });
   }
   fresh.addEventListener('click', load); load();
   return { show(part) { now = part; lastPlay = null; sliders(); draw(); }, stop };

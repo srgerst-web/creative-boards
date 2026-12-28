@@ -56,6 +56,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffe07a;outline-offse
 .slide span:last-child{text-align:right}
 .slide input{width:100%;height:32px;accent-color:var(--hot)}
 .msg:empty{display:none}
+.done{opacity:.85}
+.settle{border-top:1px solid #44362c;margin-top:14px;padding-top:10px}
 .link{background:none;min-height:44px;padding:0 4px;color:var(--hot);font-weight:400;font-size:15px;text-decoration:underline}
 </style>
 </head>
@@ -78,29 +80,51 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffe07a;outline-offse
 <div class="row" id="sharerow" hidden><button id="share"></button></div>
 <p class="msg" id="shared" role="status"></p>
 <div id="hear" class="box" hidden></div>
-<p>Press Record, act it out, press Stop. Happy with it? Press Send. Skip any you like, and go as big as you want.</p>
+<p id="howto">Press Record, act it out, press Stop. Happy with it? Press Send. Skip any you like, and go as big as you want.</p>
 <p class="dim">What you send goes in our game and nowhere else. No AI copies of your voice, promise.</p>
 <p class="dim" id="me" hidden><span id="myname"></span> <button id="rename" class="link">Change</button></p>
 <div id="lines"></div>
 </div>
 </main>
 <script>
-// The lines are not in this file. They come from the script in the owner's Google account, and only with the right link.
+// The lines are in lines.json, locked: a link opens only its own character. The script in the owner's Google account checks the link and keeps the recordings.
 const LIVE = 'https://script.google.com/macros/s/AKfycby1u698dh-cG5PyAjBWA3xMGB7CBfX9Zaz7BDPv3lhIeYX8ezSZ3Vyehlyv0GyH0rfF/exec';
 const API = location.hostname === 'localhost' ? '/api' : LIVE;
 const code = location.hash.slice(1);
 const $ = id => document.getElementById(id);
 const el = (tag, cls, words) => { const e = document.createElement(tag); if (cls) e.className = cls; if (words) e.textContent = words; return e; };
 const LIMIT = 20;
-let active = null, starting = false, takes = null;
+let active = null, starting = false, takes = null, owner = false;
 const player = new Audio();
 
 // Each phone keeps a hidden number, so two friends with the same name stay apart. The name for the credits goes in front of it.
 let phone = 'voice ' + (100000 + Math.floor(Math.random() * 900000)), credit = '';
 try { phone = localStorage.getItem('voice') || phone; localStorage.setItem('voice', phone); credit = localStorage.getItem('credit') || ''; } catch {}
+if (credit.includes('--')) credit = credit.replace(/--+/g, '-');
 // The script keeps only letters, digits, spaces and dashes, 30 in all. An apostrophe is swapped for the letter that looks like one.
-const tidy = s => { let t = s.normalize('NFC').replace(/['\u2018\u2019`]/g, '\u02bc').replace(/[^\p{L}\p{N} \u02bc-]/gu, ' ').replace(/(^|\s)-+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim(); while (t.length > 20) t = [...t].slice(0, -1).join('').trim(); return t; };
+const tidy = s => { let t = s.normalize('NFC').replace(/['\u2018\u2019`]/g, '\u02bc').replace(/[^\p{L}\p{N} \u02bc-]/gu, ' ').replace(/--+/g, '-').replace(/(^|\s)-+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim(); while (t.length > 20) t = [...t].slice(0, -1).join('').trim(); return t; };
 const sentAs = () => credit ? credit + ' ' + phone.replace(/\D/g, '') : phone;
+// The script only takes line ids that stand in the owner's old Sheet. A newer line travels under an old id of the same character (its carrier), with its own id in front of the name: "h10--Name 123456".
+// No name can hold two dashes, see tidy. The board files it under the right line again (takes.js). The hidden number stays whole; a long name gets shorter.
+const carried = (id, who) => { const [, name, number] = /^(.*) (\d+)$/.exec(who), room = 30 - id.length - 2 - number.length - 1; let n = name; while (n.length > room) n = [...n].slice(0, -1).join('').trim(); return id + '--' + n + ' ' + number; };
+let accepts = {}, via = code;
+const envelope = l => { const ids = accepts[l.home] || []; return ids.includes(l.id) ? { line: l.id, name: sentAs() } : { line: ids[0], name: carried(l.id, sentAs()) }; };
+const board = () => fetch(API + '?code=' + encodeURIComponent(via)).then(r => r.json());
+const accept = got => { accepts = Object.fromEntries(got.parts.map(p => [p.id, p.lines.map(l => l.id)])); };
+
+// The lines, opened with the key in the link. Any trouble is an error: old lines are never shown instead.
+async function openLines() {
+  const r = await fetch('lines.json?' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('lines');
+  const file = await r.json(), bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(file.salt), iterations: file.turns }, base, 512));
+  const key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-CBC', false, ['decrypt']), seal = await crypto.subtle.importKey('raw', bits.slice(32), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  for (const box of file.boxes) {
+    const b = bytes(box), rest = b.slice(32); if (!await crypto.subtle.verify('HMAC', seal, b.slice(0, 32), rest)) continue;
+    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-CBC', iv: rest.slice(0, 16) }, key, rest.slice(16))));
+  }
+  return null;   // the file is fine, but this link opens nothing in it
+}
 addEventListener('hashchange', () => location.reload());
 
 const toBase64 = blob => new Promise((yes, no) => { const r = new FileReader(); r.onload = () => yes(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
@@ -126,8 +150,11 @@ function line(part) {
   // Words wholly in brackets are something to do, not something to say.
   const words = part.words.trim(), act = /^\([^()]+\)[.!]?$/.test(words), doing = words.replace(/^\(|\)[.!]?$/g, '');
   box.append(el('p', 'label', act ? 'No words, just do this:' : 'Say this:'), el('p', 'words', act ? doing[0].toUpperCase() + doing.slice(1) : '\u201c' + words.replace(/^["\u201c]|["\u201d]$/g, '') + '\u201d'));
+  // An old line can still be listened to on the owner's board, but nobody records it any more.
+  if (part.old) { box.firstChild.textContent = 'Old line, no longer asked for:'; box.hidden = true; return box; }
   if (part.how) box.append(el('p', 'dim', 'How: ' + part.how));
-  box.append(row, msg);
+  // A settled line is only heard, on the owner's board. The recording buttons come back with it.
+  row.classList.add('ask'); box.append(row, msg);
 
   rec.addEventListener('click', async () => {
     if (active) { if (active.box === box && active.ready) active.stop(); return; }
@@ -160,7 +187,10 @@ function line(part) {
     send.disabled = rec.disabled = true; msg.textContent = 'Sending...';
     try {
       // Sent as plain text on purpose: Google's script cannot answer the browser's check for other kinds.
-      const answer = await fetch(API, { method: 'POST', body: JSON.stringify({ code, line: part.id, name: sentAs(), agreed: true, mime: take.type, audio: await toBase64(take) }) }).then(r => r.json());
+      const audio = await toBase64(take), post = () => fetch(API, { method: 'POST', body: JSON.stringify({ code: via, ...envelope(part), agreed: true, mime: take.type, audio }) }).then(r => r.json());
+      let answer = await post();
+      // The Sheet may have changed since this page was opened: ask once which ids it knows now.
+      if (!answer.ok && answer.error === 'link') { const again = await board(); if (again.ok) { accept(again); answer = await post(); } }
       if (!answer.ok) throw new Error(answer.error);
       box.classList.add('sent'); send.textContent = 'Sent'; msg.textContent = 'Sent. Thank you!';
     } catch { send.disabled = false; msg.textContent = 'It did not go through. Check your internet and press Send again.'; }
@@ -182,17 +212,24 @@ const SETTINGS = {
   jailer: ['hall', "You've kept the deepest cages longer than anybody remembers. Now somebody has finally made it down to you."],
   others: ['stream', "You're locked in a cage deep in the cave. A stranger with a little lamp is sneaking past, and the ones who take people away are close behind."]
 };
+// To record first, then what is settled, then old lines. The last two are only ever in the owner's file.
+function arrange(part, done) {
+  const open = [], settled = [], old = [];
+  part.lines.forEach((l, i) => { const d = !l.old && done(l), box = part.box[i]; (l.old ? old : d ? settled : open).push(box); if (!l.old) { box.querySelector('.ask').hidden = d; box.classList.toggle('done', d); const top = box.firstChild; top.dataset.ask ??= top.textContent; top.textContent = d ? 'This one is done:' : top.dataset.ask; } });
+  const none = el('div', 'box'); none.append(el('p', 'words', 'Nothing left to record here.'), el('p', '', owner ? 'Every line of ' + part.title + ' is settled.' : 'We have everything we need for ' + part.title + '. Thank you, you were a big help!'));
+  $('lines').replaceChildren(...(open.length ? open : [none]), ...(settled.length ? [el('h2', '', 'Done'), ...settled] : []), ...old); $('howto').hidden = $('trick').hidden = !open.length;
+}
 function show(part, tab) {
   active?.stop(); player.pause();
-  const [pic, where] = SETTINGS[part.id] || ['', part.where];
+  const [pic, where] = SETTINGS[part.id] || [part.picture || '', part.setting || ''], trick = TRICKS[part.id] || part.trick;
   $('who').textContent = part.title; $('where').textContent = where;
-  $('trick').textContent = TRICKS[part.id] ? 'Before you start: ' + TRICKS[part.id][0].toLowerCase() + TRICKS[part.id].slice(1) : '';
+  $('trick').textContent = trick ? 'Before you start: ' + trick[0].toLowerCase() + trick.slice(1) : '';
   $('pic').hidden = !pic;
   if (pic) { $('pic').src = pic + '.jpg'; $('pic').alt = ''; }
   shareFor(part);
   // Built once and kept, so a take is still there after looking at another character.
-  part.box ??= part.lines.map(l => line(l));
-  $('lines').replaceChildren(...part.box);
+  part.box ??= part.lines.map(l => line({ ...l, home: part.travels || part.id }));
+  arrange(part, l => !!l.done);
   for (const b of $('cast').children) b.setAttribute('aria-pressed', b === tab);
   takes?.show(part);
 }
@@ -239,15 +276,22 @@ $('rename').addEventListener('click', () => askName(showName));
 (async () => {
   if (!code) { $('state').textContent = 'This page needs the full link you were sent.'; return; }
   try {
-    const got = await fetch(API + '?code=' + encodeURIComponent(code)).then(r => r.json());
+    // The lines first: a new character's link is not known to the script, and its file says which old one it travels on.
+    const noLines = 'The lines could not be loaded. Check your internet and load the page again. If it stays like this, tell whoever sent you the link.';
+    let file; try { file = await openLines(); } catch { $('state').textContent = noLines; return; }
+    if (file?.via) via = file.via;
+    const got = await board();
     if (!got.ok) { $('state').textContent = 'This link does not work. Ask for a new one.'; return; }
-    await openShares();
+    accept(got); owner = got.owner && via === code;
+    if (!file) { $('state').textContent = noLines; return; }
+    got.parts = file.parts;
+    await openShares(); if (owner) Object.assign(shares, file.shares);
     for (const part of got.parts) { const b = el('button', '', part.title); b.addEventListener('click', () => show(part, b)); $('cast').append(b); }
     $('cast').hidden = got.parts.length < 2;
     show(got.parts[0], $('cast').firstChild);
     $('state').hidden = true;
-    if (got.owner) $('board').hidden = false; else if (credit) { $('board').hidden = false; showName(); } else askName(showName);
-    if (got.owner) { takes = (await import("./takes.js?v=4")).start({ code, api: API, el, bar: $("hear") }); takes.show(got.parts.find(p => p.title === $("who").textContent)); }
+    if (owner) $('board').hidden = false; else if (credit) { $('board').hidden = false; showName(); } else askName(showName);
+    if (owner) { takes = (await import("./takes.js?v=5")).start({ code, api: API, el, bar: $("hear"), arrange, seen: file.seen || {}, parts: got.parts }); takes.show(got.parts.find(p => p.title === $("who").textContent)); }
   } catch { $('state').textContent = 'Could not open the board. Check your internet and load the page again.'; }
 })();
 </script>
