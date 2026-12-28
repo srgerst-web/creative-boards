@@ -1,6 +1,6 @@
 // The owner's side of the board: hear the recordings that came in, cleaned up, with the clearest one already picked.
 // Nothing here changes a recording. The raw file stays as it is in Drive; the cleaning happens while you listen.
-import { SLIDERS, startFor, toneFor, pack, unpack, change, pitches, autoPitch, TARGET } from './voice.js?v=3';
+import { SLIDERS, startFor, toneFor, pack, unpack, change, pitches, autoPitch, TARGET } from './voice.js?v=4';
 export const RATE = 48000, N = 1024, HOP = 256;
 const FRAME = 960;
 const db = v => 20 * Math.log10(v + 1e-9);
@@ -119,8 +119,9 @@ function caveEcho(ctx) {
   const b = ctx.createBuffer(2, long, RATE); cave.forEach((d, c) => b.copyToChannel(d, c)); return b;
 }
 
-// how: 'clean' or 'cave'. tone belongs to the character: chest, middle, bite, air, breath.
+// how: 'clean' or 'cave'. tone belongs to the character: chest, middle, bite, air, breath. null is no colour at all.
 export async function finish(raw, m, how, v = { pitch: 1, size: 1, rough: 0, haunt: 0, far: 0 }, tone = [0, 0, 0, 0, 0]) {
+  const plain = !tone; tone ??= [0, 0, 0, 0, 0];
   const from = Math.max(0, m.from - 0.06 * RATE), to = Math.min(raw.length, m.to + 0.12 * RATE);
   const x = level(change(level(denoise(raw, m.gap).slice(from, to), -20), v, tone[4]), -20), fadeIn = 0.01 * RATE, fadeOut = Math.min(0.08 * RATE, x.length);
   for (let i = 0; i < fadeIn && i < x.length; i++) x[i] *= i / fadeIn;
@@ -131,7 +132,7 @@ export async function finish(raw, m, how, v = { pitch: 1, size: 1, rough: 0, hau
   const filter = (type, f, gain = 0, q = 0.7) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.gain.value = gain; n.Q.value = q; return n; };
   const press = ctx.createDynamicsCompressor(); press.threshold.value = -22; press.ratio.value = 2.5; press.attack.value = 0.005; press.release.value = 0.15;
   let end = src;
-  for (const n of [filter('highpass', 75 + 170 * v.far), filter('peaking', 280, -2), filter('lowshelf', 220, tone[0]), filter('peaking', 750, tone[1]), filter('peaking', 3000, 1.5 + tone[2] - 2 * v.far), filter('highshelf', 6000, tone[3] - 5 * v.far), press, filter('lowpass', 18000 * (0.17 ** v.far))]) end = end.connect(n);
+  for (const n of [filter('highpass', 75 + 170 * v.far), filter('peaking', 280, plain ? 0 : -2), filter('lowshelf', 220, tone[0]), filter('peaking', 750, tone[1]), filter('peaking', 3000, (plain ? 0 : 1.5) + tone[2] - 2 * v.far), filter('highshelf', 6000, tone[3] - 5 * v.far), press, filter('lowpass', 18000 * (0.17 ** v.far))]) end = end.connect(n);
   // Far away is mostly this: less of the voice itself, more of the room.
   const near = ctx.createGain(); near.gain.value = how === 'cave' ? 1 - 0.65 * v.far : 1; end.connect(near).connect(ctx.destination);
   if (how === 'cave') { const room = ctx.createConvolver(); room.normalize = false; room.buffer = caveEcho(ctx); const wet = ctx.createGain(); wet.gain.value = 0.14 + 0.42 * v.far; end.connect(room).connect(wet).connect(ctx.destination); }
@@ -227,7 +228,7 @@ export function start({ code, api, el, bar }) {
   const autoFor = async (part, id) => autoPitch(part.id, await byWho(part, takes.find(t => t.id === id).who));
   async function tellAuto() {
     const part = now; auto.textContent = '';
-    if (!TARGET[part.id]) { auto.textContent = 'This is a crowd, so everybody keeps their own pitch.'; return; }
+    if (!TARGET[part.id]) { auto.textContent = part.id === 'helias' ? 'Helias keeps his own voice.' : 'This is a crowd, so everybody keeps their own pitch.'; return; }
     const whos = [...new Set(takes.filter(t => part.lines.some(l => l.id === t.line)).map(t => t.who))]; if (!whos.length) return;
     const said = await Promise.all(whos.map(async w => { const p = Math.round((autoPitch(part.id, await byWho(part, w)) - 1) * 100); return w + (p ? ' ' + Math.abs(p) + '% ' + (p < 0 ? 'deeper' : 'higher') : ' as is'); }));
     if (now === part) auto.textContent = 'Set by itself: ' + said.join(', ') + '. The first slider goes on top of that.';

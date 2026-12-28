@@ -247,7 +247,7 @@ $('rename').addEventListener('click', () => askName(showName));
     show(got.parts[0], $('cast').firstChild);
     $('state').hidden = true;
     if (got.owner) $('board').hidden = false; else if (credit) { $('board').hidden = false; showName(); } else askName(showName);
-    if (got.owner) { takes = (await import("./takes.js?v=3")).start({ code, api: API, el, bar: $("hear") }); takes.show(got.parts.find(p => p.title === $("who").textContent)); }
+    if (got.owner) { takes = (await import("./takes.js?v=4")).start({ code, api: API, el, bar: $("hear") }); takes.show(got.parts.find(p => p.title === $("who").textContent)); }
   } catch { $('state').textContent = 'Could not open the board. Check your internet and load the page again.'; }
 })();
 </script>

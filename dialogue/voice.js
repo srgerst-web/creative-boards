@@ -1,18 +1,19 @@
 // Small changes to a real voice: pitch, size of the throat, roughness, something dead underneath, distance.
-import { fft, N, HOP, HANN, RATE } from './takes.js?v=3';
+import { fft, N, HOP, HANN, RATE } from './takes.js?v=4';
 
 // Where each character starts. Pitch is on top of the automatic pitch below. First numbers from Tools/voices/README.md.
 export const SLIDERS = [
   ['pitch', 'Deeper', 'Higher', 0.82, 1.18, 1], ['size', 'Bigger', 'Smaller', 0.82, 1.18, 1],
   ['rough', 'Smooth', 'Rough', 0, 1, 0], ['haunt', 'Alive', 'Haunted', 0, 1, 0], ['far', 'Close', 'Far away', 0, 1, 0]];
 const START = {
-  helias: [1, 1.03, 0.1, 0, 0], keeper: [1, 0.95, 0.2, 0, 0.1], guards: [1, 1, 0.4, 0, 0.25], far: [1, 1, 0, 0, 0.8],
+  helias: [1, 1, 0, 0, 0], keeper: [1, 0.95, 0.2, 0, 0.1], guards: [1, 1, 0.4, 0, 0.25], far: [1, 1, 0, 0, 0.8],
   raised: [0.92, 0.92, 0.4, 0.6, 0.15], dark: [1, 1.02, 0, 0, 0.4], jailer: [1, 0.88, 0.3, 0.15, 0], others: [1, 1, 0, 0, 0.15] };
 // The tone that belongs to a character, whatever the sliders say. In dB: chest, middle, bite, air. Then breath, 0 to 1.
+// Helias has none: he sounds like the man who speaks him, so nothing colours him.
 const TONE = {
-  helias: [-2, 0, 2, 3, 0.25], keeper: [1.5, -1, 1.5, -3, 0], guards: [-3, 4, 3, -3, 0], far: [0, 0, 0, 0, 0],
+  helias: null, keeper: [1.5, -1, 1.5, -3, 0], guards: [-3, 4, 3, -3, 0], far: [0, 0, 0, 0, 0],
   raised: [1, -4, 1, -4, 0.3], dark: [-1, 2, -2.5, -4, 0.4], jailer: [3, -3, 3, 1, 0], others: [0, 0, 0, 0, 0] };
-export const toneFor = id => TONE[id] || [0, 0, 0, 0, 0];
+export const toneFor = id => id in TONE ? TONE[id] : [0, 0, 0, 0, 0];
 const named = a => Object.fromEntries(SLIDERS.map((s, i) => [s[0], a[i]]));
 export const startFor = id => named(START[id] || [1, 1, 0, 0, 0]);
 export const pack = v => SLIDERS.map(s => +v[s[0]].toFixed(3)).join(' ');
@@ -148,7 +149,8 @@ export function change(x, v, breath = 0) {
 }
 
 // How deep each single character talks, in Hz. Crowds have none: there, everybody sounding different is the point.
-export const TARGET = { helias: 125, keeper: 100, jailer: 85 };
+// Helias has none either: he keeps the pitch of the man who speaks him.
+export const TARGET = { keeper: 100, jailer: 85 };
 
 // How far to move a person toward a character. All their takes together, so a shout stays higher than a whisper.
 export function autoPitch(id, all) {
