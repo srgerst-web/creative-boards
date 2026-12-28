@@ -57,6 +57,16 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffe07a;outline-offse
 .slide input{width:100%;height:32px;accent-color:var(--hot)}
 .msg:empty{display:none}
 .done{opacity:.85}
+.note{border-left:4px solid var(--hot);background:#171311;border-radius:0 5px 5px 0;padding:10px 12px;margin:10px 0 0;overflow-wrap:anywhere}
+.note b{display:block;color:var(--hot);font-size:15px}
+.pair{display:flex;gap:4px;max-width:100%}
+.del{background:none;font-weight:400;font-size:15px;color:var(--dim);text-decoration:underline;padding:8px 10px}
+.del.sure{background:#c3230d;color:#fff;font-weight:600;text-decoration:none}
+.noting{margin-top:12px}
+textarea{width:100%;font:18px/1.4 system-ui,sans-serif;padding:11px;color:var(--ink);background:#171311;border:1px solid #6f5a4a;border-radius:5px}
+textarea:focus-visible,summary:focus-visible{outline:3px solid #ffe07a;outline-offset:2px}
+summary{min-height:44px;line-height:44px;font-weight:600}
+.gone{border-top:1px solid #44362c;padding:10px 0;overflow-wrap:anywhere}
 .settle{border-top:1px solid #44362c;margin-top:14px;padding-top:10px}
 .link{background:none;min-height:44px;padding:0 4px;color:var(--hot);font-weight:400;font-size:15px;text-decoration:underline}
 </style>
@@ -153,6 +163,7 @@ function line(part) {
   // An old line can still be listened to on the owner's board, but nobody records it any more.
   if (part.old) { box.firstChild.textContent = 'Old line, no longer asked for:'; box.hidden = true; return box; }
   if (part.how) box.append(el('p', 'dim', 'How: ' + part.how));
+  const note = el('p', 'note'); note.append(el('b', '', 'A note from the director'), el('span', '', part.note)); note.hidden = !part.note; box.append(note);
   // A settled line is only heard, on the owner's board. The recording buttons come back with it.
   row.classList.add('ask'); box.append(row, msg);
 
@@ -291,7 +302,7 @@ $('rename').addEventListener('click', () => askName(showName));
     show(got.parts[0], $('cast').firstChild);
     $('state').hidden = true;
     if (owner) $('board').hidden = false; else if (credit) { $('board').hidden = false; showName(); } else askName(showName);
-    if (owner) { takes = (await import("./takes.js?v=5")).start({ code, api: API, el, bar: $("hear"), arrange, seen: file.seen || {}, parts: got.parts }); takes.show(got.parts.find(p => p.title === $("who").textContent)); }
+    if (owner) { takes = (await import("./takes.js?v=6")).start({ code, api: API, el, bar: $("hear"), arrange, seen: file.seen || {}, parts: got.parts }); takes.show(got.parts.find(p => p.title === $("who").textContent)); }
   } catch { $('state').textContent = 'Could not open the board. Check your internet and load the page again.'; }
 })();
 </script>
