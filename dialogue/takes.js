@@ -1,6 +1,6 @@
 // The owner's side of the board: hear the recordings that came in, cleaned up, with the clearest one already picked.
 // Nothing here changes a recording. The raw file stays as it is in Drive; the cleaning happens while you listen.
-import { addVoice, SLIDERS, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=5';
+import { addVoice, SLIDERS, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=7';
 export const RATE = 48000, N = 1024, HOP = 256;
 const FRAME = 960;
 const db = v => 20 * Math.log10(v + 1e-9);
@@ -185,7 +185,7 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
   // The file remembers in "seen" which presses it already took in, so an old press never overrules a newer file.
   const pressed = l => { const m = picks['done ' + l.id]; return m && m !== seen[l.id] ? m.startsWith('yes') : null; }, isDone = l => pressed(l) ?? !!l.done;
   let takes = [], gone = [], all = [], picks = {}, open = false, how = 'cave', now = null, ctx = null, source = null, playing = null, running = 0, turn = 0;
-  let lastPlay = null, saving = null, ready = false;
+  let lastPlay = null, ready = false;
   const waiting = [], heard = new Map(), get = q => fetch(api + '?code=' + encodeURIComponent(code) + q).then(r => r.json());
   const stop = () => { turn++; try { source?.stop(); } catch {} source = null; if (playing) playing.textContent = 'Play'; playing = null; };
 
@@ -218,7 +218,7 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
     if (!t) { stop(); say('Could not open that take. Try again.'); return; }
     let buf;
     if (how === 'raw') { buf = ctx.createBuffer(1, t.raw.length, RATE); buf.copyToChannel(t.raw, 0); }
-    else { const part = now, by = await autoFor(part, id), base = voiceOf(part.id), v = { ...base, pitch: Math.max(0.78, Math.min(1.25, base.pitch * by)), size: base.size * by ** 0.4 }; if (mine !== turn) return; const key = how + ' ' + pack(v); if (t.made.key !== key) t.made = { key, buf: finish(t.raw, t.m, how, v, toneFor(part.id)) }; buf = await t.made.buf; }
+    else { const part = now, by = await autoFor(part, id), base = voiceOf(part, personOf(part, takes.find(t => t.id === id)?.line)), v = { ...base, pitch: Math.max(0.78, Math.min(1.25, base.pitch * by)), size: base.size * by ** 0.4 }; if (mine !== turn) return; const key = how + ' ' + pack(v); if (t.made.key !== key) t.made = { key, buf: finish(t.raw, t.m, how, v, toneFor(part.id)) }; buf = await t.made.buf; }
     if (mine !== turn) return;
     source = ctx.createBufferSource(); source.buffer = buf; source.connect(ctx.destination);
     source.onended = () => { if (mine === turn) stop(); };
@@ -226,14 +226,14 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
   }
 
   function rack(box, id) {
-    box.querySelector('.rack')?.remove();
+    box.querySelector('.rack')?.remove(); delete chosenOf[id];
     const mine = takes.filter(t => t.line === id); if (!mine.length && !told[id]) return;
     const rack = el('div', 'rack'), row = el('div', 'row'), msg = el('p', 'msg'), main = el('button', 'send', 'Play'), auto = el('button', '', 'Pick for me');
     if (!mine.length) { rack.append(el('p', 'msg', told[id])); box.append(rack); return; }
     const list = el('div', 'row'), say = t => { msg.textContent = t; };
     msg.setAttribute('role', 'status');
     let best = null, results = [];
-    const label = t => t.label, chosen = () => mine.find(t => t.id === picks[id]) || best;
+    const label = t => t.label, chosen = () => mine.find(t => t.id === picks[id]) || best; chosenOf[id] = () => chosen() || mine[0];
     const buttons = mine.map(t => { const b = el('button', 'take', label(t)); b.addEventListener('click', () => pick(t)); return b; });
     const paint = () => {
       const c = chosen(), own = mine.some(t => t.id === picks[id]);
@@ -289,8 +289,11 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
   const fresh = el('button', '', 'Check for new'), note = el('p', 'msg'), row = el('div', 'row');
   const voice = el('div', 'voice');
   note.setAttribute('role', 'status'); row.append(...modes, fresh); bar.replaceChildren(el('p', 'dim', 'How the recordings sound when you press Play:'), row, note, voice); bar.hidden = false;
-  // Voice settings are kept beside the picks, under the name "voice <character>".
-  const voiceOf = id => unpack(picks['voice ' + id]) || startFor(id);
+  // Voice settings are kept beside the picks, under the name "voice <character>". Where several people share a page, the file says who says what (people),
+  // and each has a setting of their own, "voice <character>-<person>". Without one they start from the character's setting, which is only read here, never changed.
+  const chosenOf = {}, unfolded = new Set(), saving = {}, unsaved = {};
+  const personOf = (part, line) => part.people?.find(p => p.lines.includes(line)) || null, keyOf = (part, person) => 'voice ' + part.id + (person ? '-' + person.id : '');
+  const voiceOf = (part, person) => person && unpack(picks[keyOf(part, person)]) || unpack(picks['voice ' + part.id]) || startFor(part.id);
   const auto = el('p', 'dim');
   const byWho = async (part, who) => (await Promise.all(takes.filter(t => t.who === who && part.lines.some(l => l.id === t.line)).map(t => hear(t.id)))).flatMap(t => t ? t.hz : []);
   const autoFor = async (part, id) => autoPitch(part.id, await byWho(part, takes.find(t => t.id === id).who));
@@ -301,32 +304,60 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
     const said = await Promise.all(whos.map(async w => { const p = Math.round((autoPitch(part.id, await byWho(part, w)) - 1) * 100); return w + (p ? ' ' + Math.abs(p) + '% ' + (p < 0 ? 'deeper' : 'higher') : ' as is'); }));
     if (now === part) auto.textContent = 'Set by itself: ' + said.join(', ') + '. The first slider goes on top of that.';
   }
-  function sliders() {
-    if (!now) return;
-    const id = now.id, v = voiceOf(id), key = 'voice ' + id, said = el('p', 'msg'), back = el('button', '', 'Back to my starting point');
+  // The sliders for one character, or for one person of it.
+  function panel(part, person, changed = () => {}) {
+    const v = voiceOf(part, person), key = keyOf(part, person), said = el('p', 'msg', key in unsaved ? 'Saving...' : ''), back = el('button', '', 'Back to my starting point'), inputs = {};
     said.setAttribute('role', 'status');
     const keep = words => {
-      if (words) picks[key] = words; else delete picks[key];
-      clearTimeout(saving); said.textContent = 'Saving...';
-      saving = setTimeout(async () => {
-        try { const r = await fetch(api, { method: 'POST', body: JSON.stringify({ code, action: 'pick', line: key, take: words }) }).then(r => r.json()); if (!r.ok) throw 0; said.textContent = 'Saved.'; }
+      if (words) picks[key] = words; else delete picks[key]; unsaved[key] = words; changed();
+      clearTimeout(saving[key]); said.textContent = 'Saving...';
+      saving[key] = setTimeout(async () => {
+        try { const r = await fetch(api, { method: 'POST', body: JSON.stringify({ code, action: 'pick', line: key, take: words }) }).then(r => r.json()); if (!r.ok) throw 0; if (unsaved[key] === words) { delete unsaved[key]; said.textContent = 'Saved.'; } }
         catch { said.textContent = 'Could not save. Move a slider to try again.'; }
       }, 600);
     };
     const rows = SLIDERS.map(([name, low, high, min, max]) => {
-      const l = el('label', 'slide'), i = el('input'); i.type = 'range'; i.min = min; i.max = max; i.step = 0.01; i.value = v[name];
-      i.setAttribute('aria-label', low + ' to ' + high);
+      const l = el('label', 'slide'), i = inputs[name] = el('input'); i.type = 'range'; i.min = min; i.max = max; i.step = 0.01; i.value = v[name];
+      i.setAttribute('aria-label', low + ' to ' + high + (person ? ', ' + person.title : ''));
       i.addEventListener('change', () => { v[name] = Number(i.value); keep(pack(v)); again(); });
       l.append(el('span', '', low), i, el('span', '', high)); return l;
     });
-    back.addEventListener('click', () => { keep(''); sliders(); again(); });
-    const again = () => { if (how === 'raw') { modes[0].click(); } if (lastPlay) { const p = lastPlay; stop(); play(...p); } };
-    const under = el('div', 'row'); under.append(back);
-    voice.replaceChildren(el('h3', '', 'Voice: ' + now.title), el('p', 'dim', 'Play a line first. Then move a slider, and it plays again with the change.'), ...rows, under, said, auto); tellAuto();
+    back.addEventListener('click', () => { keep(''); Object.assign(v, voiceOf(part, person)); for (const n in inputs) inputs[n].value = v[n]; again(); });
+    // Plays the last line again. If that was somebody else's, this person's own first recording instead.
+    const again = () => {
+      if (how === 'raw') modes[0].click(); let p = lastPlay;
+      if (person && !(p && person.lines.includes(takes.find(t => t.id === p[0])?.line))) { const id = person.lines.find(l => chosenOf[l]); p = id && [chosenOf[id]().id, person.plays[id], t => { said.textContent = t; }]; }
+      if (p) { stop(); play(...p); }
+    };
+    const under = el('div', 'row'); under.append(back); return [...rows, under, said];
+  }
+  const quoted = l => /^\([^()]+\)[.!]?$/.test(l.words) ? l.words : '\u201c' + l.words + '\u201d';
+  function sliders() {
+    if (!now) return; const part = now;
+    if (!part.people) { voice.replaceChildren(el('h3', '', 'Voice: ' + part.title), el('p', 'dim', 'Play a line first. Then move a slider, and it plays again with the change.'), ...panel(part, null), auto); tellAuto(); return; }
+    // A line nobody was given keeps the character's own setting.
+    voice.replaceChildren(el('h3', '', 'Voices: one for each person'), el('p', 'dim', 'Open one and play a line. Then move a slider, and it plays again. Only the lines listed there change.'), ...part.people.map(person => {
+      const d = el('details', 'person'), top = el('summary', '', person.title), state = el('span', 'dim'); person.plays = {}; d.dataset.person = person.id; d.open = unfolded.has(keyOf(part, person));
+      d.addEventListener('toggle', () => unfolded[d.open ? 'add' : 'delete'](keyOf(part, person)));
+      const tell = () => { state.textContent = unpack(picks[keyOf(part, person)]) ? 'changed' : ''; }; tell(); top.append(state);
+      const mine = person.lines.map(id => part.lines.find(l => l.id === id)).filter(l => l && (!l.old || takes.some(t => t.line === l.id))), msg = el('p', 'msg'); msg.setAttribute('role', 'status');
+      d.append(top, el('p', 'dim', mine.length > 1 ? 'Changes these ' + mine.length + ' lines, all one person:' : 'Changes only this line:'), ...mine.map(l => {
+        const row = el('div', 'own'), b = person.plays[l.id] = el('button', 'send', 'Play'), none = !takes.some(t => t.line === l.id); b.setAttribute('aria-label', 'Play ' + l.words); b.disabled = none;
+        b.addEventListener('click', () => { const t = chosenOf[l.id]?.(); if (t) play(t.id, b, t => { msg.textContent = t; }); });
+        const words = el('p', '', quoted(l)); if (none) words.append(el('br'), el('span', 'dim', 'No recording yet')); row.append(b, words); return row;
+      }), msg, ...panel(part, person, tell)); return d;
+    }));
+  }
+  // Under each line: whose voice it is, and the way to those sliders.
+  function speaker(box, l) {
+    box.querySelector('.speaker')?.remove(); const person = personOf(now, l.id); if (!person) return;
+    const p = el('p', 'dim speaker', 'Voice: ' + person.title + ' '), b = el('button', 'link', 'Change it'); b.setAttribute('aria-label', 'Change the voice of ' + person.title); p.append(b);
+    b.addEventListener('click', () => { const d = voice.querySelector('[data-person="' + person.id + '"]'); d.open = true; d.scrollIntoView({ block: 'start' }); d.firstChild.focus({ preventScroll: true }); });
+    box.querySelector('.words').after(p);
   }
   async function load() {
     fresh.disabled = true; note.textContent = 'Looking for recordings...';
-    try { const r = await get('&takes=1'); if (!r.ok) throw 0; all = nameTakes(readIds(r.takes)); picks = r.picks; const count = {};
+    try { const r = await get('&takes=1'); if (!r.ok) throw 0; all = nameTakes(readIds(r.takes)); picks = r.picks; for (const k in unsaved) if (unsaved[k]) picks[k] = unsaved[k]; else delete picks[k]; const count = {};
       // Numbered before anything is taken out, so take 3 stays take 3.
       for (const t of all) { const k = t.line + ' ' + t.who; count[k] = (count[k] || 0) + 1; t.label = t.who + ', take ' + count[k]; }
       for (const k in told) delete told[k]; sort(); ready = true; sliders(); draw(); }
@@ -369,8 +400,8 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
     const n = now.lines.reduce((s, l) => s + takes.filter(t => t.line === l.id).length, 0);
     note.textContent = n + (n === 1 ? ' recording' : ' recordings') + ' for ' + now.title + ', ' + takes.length + ' in all.';
     arrange(now, isDone);
-    now.lines.forEach((l, i) => { rack(now.box[i], l.id); settle(now.box[i], l); noting(now.box[i], l); if (l.old) now.box[i].hidden = !takes.some(t => t.line === l.id); });
-    bin();
+    now.lines.forEach((l, i) => { rack(now.box[i], l.id); settle(now.box[i], l); noting(now.box[i], l); speaker(now.box[i], l); if (l.old) now.box[i].hidden = !takes.some(t => t.line === l.id); });
+    bin(); if (now.people) sliders();
   }
   fresh.addEventListener('click', load); load();
   return { show(part) { now = part; lastPlay = null; sliders(); draw(); }, stop };
