@@ -3,6 +3,6 @@
   { "file": "m1.mp3", "areas": [0, 1, 2], "gain": 0.09, "lift": 5, "liftFor": 120 },
   { "file": "m2.mp3", "areas": [3, 4], "gain": 0.09, "lift": 0, "liftFor": 0 }
  ],
- "atDoor": 1.4, "underVoice": 0.5, "underHush": 0.3,
+ "atDoor": 1.4, "underVoice": 0.28, "underHush": 0.15,
  "fadeIn": 6, "fadeOut": 4, "change": 5, "rest": [45, 75]
 }

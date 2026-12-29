@@ -5,7 +5,7 @@ addEventListener('hashchange', () => { const l = new URLSearchParams(location.ha
 export const newId = () => 'i' + hex(12);
 export async function connect(side) {
   const slot = side === 'owner' ? 'cave-board' : 'cave-link';
-  if (hash.get('link')) keep(slot, hash.get('link')); const code = hash.get('link') || keep(slot); if (!ADDRESS || !code) return null; const post = async body => { const r = await fetch(ADDRESS, { method: 'POST', body: JSON.stringify(body), credentials: 'omit', referrerPolicy: 'no-referrer' }); return r.json(); };
+  if (hash.get('link')) keep(slot, hash.get('link')); const code = hash.get('link') || keep(slot); if (!ADDRESS || !code) return null; const post = async (body, last) => { const r = await fetch(ADDRESS, { keepalive: !!last, method: 'POST', body: JSON.stringify(body), credentials: 'omit', referrerPolicy: 'no-referrer' }); return r.json(); };
   const slotMe = 'cave-me'; let me = keep(slotMe); if (!/^[a-f0-9]{32}$/.test(me)) keep(slotMe, me = hex(16));
-  return { ask: (action, more = {}) => post({ code, me, action, ...more }) };
+  return { ask: (action, more = {}, last = false) => post({ code, me, action, ...more }, last) };
 }

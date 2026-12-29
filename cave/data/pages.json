@@ -1,0 +1,93 @@
+{
+    "pages": [
+        {
+            "id": "class.fighter",
+            "name": "Fighter",
+            "hero": "Harrik",
+            "line": "I held the line. They hit me, and I stayed standing.",
+            "first": "Your next heavy blow puts a man on the ground.",
+            "picture": "p1.png",
+            "unfinished": "",
+            "later": [
+                "Berserker",
+                "Warrior"
+            ],
+            "signed": [
+                "Ulf",
+                "Hedda",
+                "Brand"
+            ]
+        },
+        {
+            "id": "class.faith",
+            "name": "Faith",
+            "hero": "Ane",
+            "line": "I sat with the sick. I prayed, and some of them got up again.",
+            "first": "You pray, and your own wounds close a little.",
+            "picture": "p2.png",
+            "unfinished": "This drawing was never finished.",
+            "later": [
+                "Healer",
+                "Paladin"
+            ],
+            "signed": [
+                "Bess",
+                "Aldo",
+                "Nan"
+            ]
+        },
+        {
+            "id": "class.magic",
+            "name": "Magic",
+            "hero": "Odo",
+            "line": "I never carried a torch. The fire walked beside me.",
+            "first": "You set a man on fire, and he goes on burning.",
+            "picture": "p3.png",
+            "unfinished": "This drawing was never finished.",
+            "later": [
+                "Mage",
+                "Wizard"
+            ],
+            "signed": [
+                "Ivo",
+                "Ysa"
+            ]
+        },
+        {
+            "id": "class.song",
+            "name": "Song",
+            "hero": "Wenna",
+            "line": "I sang for my supper. When I sang low, the whole room stood still.",
+            "first": "You sing to a man, and he stands still. Until somebody hits him.",
+            "picture": "p4.png",
+            "unfinished": "This drawing was never finished.",
+            "later": [
+                "Skald",
+                "Bard"
+            ],
+            "signed": [
+                "Corin",
+                "Milla",
+                "Jory"
+            ]
+        },
+        {
+            "id": "class.shadow",
+            "name": "Shadow",
+            "hero": "Tam",
+            "line": "I led twelve people out by the front gate. The guards said good night.",
+            "first": "For a while, nobody sees you.",
+            "picture": "p5.png",
+            "unfinished": "",
+            "later": [
+                "Rogue",
+                "Hunter"
+            ],
+            "signed": [
+                "Joss",
+                "Nessa",
+                "×"
+            ]
+        }
+    ]
+}

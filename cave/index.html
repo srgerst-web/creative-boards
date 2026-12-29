@@ -51,6 +51,10 @@ button{font:600 17px system-ui,sans-serif;color:var(--ink);background:#44362c;bo
 #go{background:var(--hot);color:#100e0d;font-size:20px;width:100%}button:disabled{opacity:.5}
 button:focus-visible{outline:3px solid #ffe07a;outline-offset:2px}
 #over{position:fixed;inset:0;overflow:hidden;pointer-events:none}#over>div{position:absolute;left:0;top:0;width:max-content;text-align:center;white-space:pre;font:400 17px/1.28 Georgia,serif;color:#ffe2b0;text-shadow:0 0 3px #000,0 1px 3px #000,0 0 12px #000,0 0 20px #000;transform-origin:0 0;opacity:0;transition:opacity .25s}#over small{display:block;font:13px/1.5 system-ui,sans-serif;color:#d8c8b2}
+#leaf{position:fixed;inset:0;z-index:6;background:#0b0908d0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:12px}#leaf .row{justify-content:center}
+.paper{width:min(460px,100%);min-height:0;overflow:auto;overscroll-behavior:contain;padding:26px 30px 16px;text-align:center;color:#2b1a10;font:400 18px/1.4 Georgia,serif;background:radial-gradient(ellipse at 50% 45%,#ecd6a6 0,#dcbf88 58%,#b98f58 100%);box-shadow:0 0 70px #f0a04066,0 0 0 1px #6b4a2a inset;clip-path:polygon(0 2%,7% 0,19% 1.2%,34% .2%,52% 1.4%,70% .3%,86% 1.3%,100% 0,99% 14%,100% 31%,98.8% 49%,100% 66%,99% 83%,100% 97%,91% 100%,77% 98.8%,60% 100%,44% 99%,28% 100%,13% 98.9%,1% 100%,1.2% 81%,0 63%,1.3% 44%,0 27%,1% 12%)}
+.paper h3{font:400 44px/1 Georgia,serif;margin:0}.paper h4{font:600 22px/1.2 Georgia,serif;letter-spacing:.16em;margin:4px 0 8px;color:#7a2d14}.paper h5{font:italic 400 16px/1.2 Georgia,serif;margin:14px 0 2px;color:#6b4a2a}.paper p{margin:0}.paper img{display:block;height:min(38vh,340px);max-width:100%;object-fit:contain;margin:0 auto;mix-blend-mode:multiply}.paper .unfinished{font-style:italic;font-size:15px;color:#6b4a2a}.paper .line{font-size:20px;margin-top:8px}.paper .signed{margin-top:14px;font-style:italic;color:#5a3c22;white-space:pre-wrap}.paper .thanks{margin-top:12px;font:12px/1.4 system-ui,sans-serif;color:#5a3c22}.paper .thanks a{color:inherit}
+@media (max-height:480px){.paper{width:min(680px,100%);padding:16px 24px 10px}.paper img{float:left;height:calc(100vh - 210px);max-width:40%}}
 #pad{position:fixed;left:calc(22px + env(safe-area-inset-left));bottom:calc(26px + env(safe-area-inset-bottom));width:150px;height:150px;border-radius:50%;background:#f2e9dc1f;border:2px solid #f2e9dc66;touch-action:none}
 #pad i{position:absolute;left:43px;top:43px;width:60px;height:60px;border-radius:50%;background:#f0a040cc}
 #pad b{position:absolute;color:var(--ink);font-size:20px;line-height:1;opacity:.8}
@@ -78,9 +82,10 @@ label{display:block;font-weight:600;margin:0 0 6px}input{width:100%;font:18px sy
 <div id="left" class="thumb" hidden>This thumb walks and turns</div><div id="right" class="thumb" hidden>This thumb looks around</div>
 <div id="keys" hidden><div><b>W A S D</b>walk<br><b>Mouse</b>look<br><b>Shift</b>faster<br><b>M</b>map<br><b>E</b>marker<br><b>Esc</b>mouse back<br><b>H</b>hide this list</div><span><b style="min-width:0">H</b> shows the keys</span></div>
 <div id="map" hidden><canvas id="sheet" aria-label="Map of the cave from above. Drag to move, pinch or use the wheel to zoom."></canvas><footer><button id="back">Back to start</button><button id="name">Your name</button><span>Lighter is higher up.</span></footer></div>
-<div id="bar" hidden><button id="mute" aria-pressed="false">Sound on</button><label class="tune"><span>Music</span><input type="range" min="0" max="100" step="5" aria-label="Music, how loud"></label><div id="tools"><button id="chart">Map</button><button id="mark">Marker</button></div></div>
+<div id="bar" hidden><button id="mute" aria-pressed="false">Sound on</button><label class="tune"><span>Music</span><input type="range" min="0" max="100" step="5" aria-label="Music, how loud"></label><div id="tools"><button id="pages" hidden>Pages</button><button id="chart">Map</button><button id="mark">Marker</button></div></div>
 <form id="ask" hidden><label for="idea">What should happen here? <small id="fix" hidden>Tap the map to move the spot.</small></label><textarea id="idea" maxlength="300"></textarea><p id="goes">Only you can see it. It stays on this device and is not sent to anyone.</p><div class="row"><button class="main">Save</button><button type="button" id="cancel">Cancel</button></div></form>
 <div id="card" role="dialog" aria-label="An idea" hidden><div id="state"></div><p id="words"></p><p id="by"></p><div class="row"><button id="shut">Close</button><button id="change" hidden>Change</button><button id="remove" hidden>Remove</button></div></div>
+<div id="leaf" role="dialog" aria-label="A torn page" hidden><div class="paper"><h3 class="hero"></h3><h4 class="class"></h4><img alt=""><p class="unfinished"></p><p class="line"></p><h5>What you learn</h5><p class="first"></p><h5 class="laterhead">Later</h5><p class="later"></p><p class="signed"></p><p class="thanks">Drawing made after <a href="https://sketchfab.com/3d-models/vikingmedieval-game-character-a9e99a47d2a24957ab6c08c9e57ad48c" target="_blank" rel="noopener noreferrer">a model by CGenesis</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>, changed</p></div><div class="row"><button class="turn before" aria-label="The page before">&#9664;</button><button class="shut">Close</button><button class="turn next" aria-label="The next page">&#9654;</button></div></div>
 <div id="say" role="status" hidden></div>
 <button id="news" hidden></button>
 <div id="numbers" hidden></div>
@@ -91,7 +96,7 @@ label{display:block;font-weight:600;margin:0 0 6px}input{width:100%;font:18px sy
 <input id="credit" type="text" maxlength="30" autocomplete="nickname" autocapitalize="words" spellcheck="false" placeholder="A nickname is fine">
 <button id="go" disabled>Making the rock...</button><label class="tune"><span>Music</span><input type="range" min="0" max="100" step="5" aria-label="Music, how loud"></label></form>
 </div></div>
-<link rel="preload" href="data/look.json?v=12282225" as="fetch" crossorigin><link rel="preload" href="data/list.json?v=12282225" as="fetch" crossorigin><script src="rock.js?v=12282225"></script>
-<script type="module" src="walk.js?v=12282225"></script>
+<link rel="preload" href="data/look.json?v=12291003" as="fetch" crossorigin><link rel="preload" href="data/list.json?v=12291003" as="fetch" crossorigin><script src="rock.js?v=12291003"></script>
+<script type="module" src="walk.js?v=12291003"></script>
 </body>
 </html>

@@ -16,7 +16,7 @@ export function makeSound(ctx, { light = false, seed = 5 } = {}) {
   function side_(v) { const p = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain(); if (p.pan) p.pan.value = v; p.connect(gain(0.35, out)); p.connect(wet); return p; }
   let foot = 1; function step(splash, at = T()) {
     foot = -foot; const p = side_(foot * 0.12), s = ctx.createBufferSource(), g = gain(0, p), k = roll(0.8, 1.2); s.buffer = grit; s.playbackRate.value = k;
-    if (splash) { env(g, at, 0.012, 0.67, 0.20); s.connect(filter('bandpass', 1100 * k, 0.9, g)); } else { env(g, at, 0.004, 1.24, 0.09); s.connect(filter('lowpass', 420 * k, 0.8, g)); const h = gain(0, p); env(h, at + 0.02, 0.01, 0.17, 0.07); s.connect(filter('highpass', 2300, 0.5, h)); }
+    if (splash) { env(g, at, 0.012, 0.474, 0.20); s.connect(filter('bandpass', 1100 * k, 0.9, g)); } else { env(g, at, 0.004, 0.878, 0.09); s.connect(filter('lowpass', 420 * k, 0.8, g)); const h = gain(0, p); env(h, at + 0.02, 0.01, 0.12, 0.07); s.connect(filter('highpass', 2300, 0.5, h)); }
     s.start(at); s.stop(at + 0.25);
   }
   const ping = (f, at, top, down, to) => { const o = ctx.createOscillator(), g = gain(0, to); o.frequency.value = f; env(g, at, 0.002, top, down); o.connect(g); o.start(at); o.stop(at + down + 0.05); };
@@ -37,5 +37,5 @@ export function makeSound(ctx, { light = false, seed = 5 } = {}) {
     pool.gain.setTargetAtTime(where.near * where.near * 0.28, T(), 0.25); if (side.pan) side.pan.setTargetAtTime(where.side * 0.7, T(), 0.15);
     if ((next -= dt) < 0) { next = roll(1.2, 7) * (1 - 0.6 * where.near); drip(0.6 + 0.6 * where.near); } if (moved > 0.5) moved = 0; walked += moved; if (walked > 1.25) { walked = 0; step(splash); }
   }
-  return { now: T, hold(s) { next = Math.max(next, s); }, dangle, stone, groan, wind, key, undo, enter, chain, breath: gasp, out, drip, step, tick, pool, air };
+  return { now: T, parts: { spot, env, rub, ping, filter, gain, side_, roll, T }, hold(s) { next = Math.max(next, s); }, dangle, stone, groan, wind, key, undo, enter, chain, breath: gasp, out, drip, step, tick, pool, air };
 }

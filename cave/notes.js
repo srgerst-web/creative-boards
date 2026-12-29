@@ -1,4 +1,4 @@
-import { cleanWords, WORDS } from './pins.js?v=12282225';
+import { cleanWords, WORDS } from './pins.js?v=12291003';
 const CAVE = 'cave.first-26', keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch { return ''; } };
 export const boardId = id => 'i9a3e000' + id.replace(/\D/g, '');
 export function readNote(text) {

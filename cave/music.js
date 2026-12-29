@@ -1,4 +1,5 @@
-export const FIRST = 50, loudOf = v => v <= 0 ? 0 : (v / 50) ** 1.5;
+export const FIRST = 70, loudOf = v => v <= 0 ? 0 : (v / 35) ** 1.5;
+export const sliderFrom = (now, before) => { const n = v => Math.max(0, Math.min(100, +v || 0)); return now !== '' ? n(now) : before !== '' ? n(before) * 0.7 : FIRST; };
 export function makeMusic(data, where, { slider = FIRST, haste = 1, dice = Math.random } = {}) {
   const el = new Audio(), songs = data.songs, at = songs.map(() => 0), log = []; let now = 0, want = 0, away = 0, rest = 0, g = null, ctx = null, level = 0, target = -1, quick = false, on = true, asked = false, bad = 0, loaded = '';
   el.preload = 'auto'; const load = i => { now = i; loaded = songs[i].file; el.src = where + loaded; if (at[i] > 1) el.addEventListener('loadedmetadata', () => { try { el.currentTime = at[i]; } catch {} }, { once: true }); }; load(0);
@@ -15,6 +16,6 @@ export function makeMusic(data, where, { slider = FIRST, haste = 1, dice = Math.
       if (want !== now && away > data.change) { to(0, data.fadeOut); if (away > data.change + data.fadeOut * 1.3) { at[now] = el.ended ? 0 : el.currentTime; el.pause(); rest = 0; load(want); log.push('song ' + want); go(); target = -1; } return; }
       if (rest > 0) { rest -= dt * haste; if (rest > 0) return; rest = 0; el.currentTime = 0; g.gain.cancelScheduledValues(0); g.gain.value = 0; target = -1; log.push('again'); go(); }
       if (el.paused && !el.ended) go(); const s = songs[now], left = (el.duration || 1e9) - el.currentTime, lift = s.liftFor ? 10 ** (s.lift / 20 * Math.max(0, 1 - el.currentTime / s.liftFor)) : 1, fade = left < data.fadeOut ? 0 : 1;
-      const v = s.gain * lift * loudOf(slider) * fade * (door ? data.atDoor : 1) * (hush ? data.underHush : voice ? data.underVoice : 1), step = Math.abs(v - target) > 0.04 * Math.max(v, 0.001); if (step) to(v, quick ? 0.5 : voice || hush ? 0.9 : v > this.gain ? data.fadeIn : fade ? 2 : data.fadeOut); if (step) quick = false;
+      const under = hush ? data.underHush : voice ? data.underVoice : 0, full = lift * loudOf(slider) * (door ? data.atDoor : 1), v = s.gain * fade * (under ? under * Math.min(full, loudOf(FIRST)) : full), step = Math.abs(v - target) > 0.04 * Math.max(v, 0.001); if (step) to(v, quick ? 0.5 : voice || hush ? 0.9 : v > this.gain ? data.fadeIn : fade ? 2 : data.fadeOut); if (step) quick = false;
     } };
 }

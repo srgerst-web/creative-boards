@@ -1,4 +1,4 @@
-export const LOUD = 0.35, OFTEN = [20, 35], RARE = [90, 180], THIN = [180, 600];
+export const LOUD = 0.44, OFTEN = [20, 35], RARE = [90, 180], THIN = [180, 600];
 export function gapAt(age, dice) { const k = Math.max(0, Math.min(1, (age - THIN[0]) / (THIN[1] - THIN[0]))), lo = OFTEN[0] + (RARE[0] - OFTEN[0]) * k, hi = OFTEN[1] + (RARE[1] - OFTEN[1]) * k; return lo + (hi - lo) * dice; }
 export function makeVoices(ctx, out, where, { haste = 1, dice = Math.random } = {}) {
   const roll = (a, b) => a + (b - a) * dice(), log = [], tries = {}; let list = null, queue = [], firsts = 0, opened = false, entered = false, age = 0, wait = 3, quietFor = 5, ready = null, busy = false, pause = 0, now = null, bytes = 0;
