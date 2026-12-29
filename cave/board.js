@@ -1,10 +1,10 @@
-import { connect } from './store.js?v=12271801'; import { whereIs } from './where.js?v=12271801'; import { readLook } from './look.js?v=12271801';
+import { connect } from './store.js?v=12282002'; import { whereIs } from './where.js?v=12282002'; import { readLook } from './look.js?v=12282002';
 const $ = s => document.querySelector(s), make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const PILES = [['new', 'New', 'No new ideas right now. They show up here by themselves.'], ['passed', 'Accepted', 'Nothing accepted yet.'], ['game', 'In the game', 'Nothing here yet. Press "It is in the game" on an accepted idea when it is.'], ['later', 'Maybe later', 'Nothing set aside.'], ['nah', 'Nah', 'Nothing here.']];
 const DO = { passed: ['Pass', 'Accepted'], later: ['Maybe later', 'Set aside for later'], nah: ['Nah', 'Not this one. The friend is not told'], new: ['Back to new', 'Back to new'], game: ['It is in the game', 'Marked as in the game'] };
 const NEXT = { new: ['passed', 'later', 'nah'], passed: ['game', 'new'], game: ['passed'], later: ['passed', 'nah', 'new'], nah: ['passed', 'later', 'new'] };
 const trouble = t => { $('#trouble').hidden = !t; $('#trouble').textContent = t || ''; }; let store = null, ideas = [], round = -1, pile = 'new', editing = null, busy = false, last = null; const cards = new Map();
-const [list, look] = await Promise.all([fetch('data/list.json?v=12271801').then(r => r.json()), readLook()]);
+const [list, look] = await Promise.all([fetch('data/list.json?v=12282002').then(r => r.json()), readLook()]);
 try { store = await connect('owner'); } catch (e) { console.warn(e); } if (!store) trouble('This page needs your own secret link. Open the Gameboard with the link marked "Only for you" in your Sheet.');
 function draw(canvas, at) {
   const W = 148, H = 196, s = 2, c = canvas.getContext('2d'); canvas.width = W * s; canvas.height = H * s; c.scale(s, s); const rooms = list.order.filter(o => o[0] === 0).map(o => o[1]), xs = rooms.flatMap(r => [r[0] - r[3], r[0] + r[3]]), zs = rooms.flatMap(r => [r[2] - r[3], r[2] + r[3]]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(0, ...zs), z1 = Math.max(...zs), k = Math.min((W - 14) / (x1 - x0), (H - 14) / (z1 - z0)), X = x => W / 2 + (x - (x0 + x1) / 2) * k, Y = z => H / 2 - (z - (z0 + z1) / 2) * k;

@@ -50,6 +50,7 @@ h1{font:400 clamp(40px,10.5vw,84px)/.98 Georgia,serif;letter-spacing:.03em;margi
 button{font:600 17px system-ui,sans-serif;color:var(--ink);background:#44362c;border:0;border-radius:5px;min-height:50px;padding:8px 18px;touch-action:manipulation}
 #go{background:var(--hot);color:#100e0d;font-size:20px;width:100%}button:disabled{opacity:.5}
 button:focus-visible{outline:3px solid #ffe07a;outline-offset:2px}
+#over{position:fixed;inset:0;overflow:hidden;pointer-events:none}#over>div{position:absolute;left:0;top:0;width:max-content;text-align:center;white-space:pre;font:400 17px/1.28 Georgia,serif;color:#ffe2b0;text-shadow:0 0 3px #000,0 1px 3px #000,0 0 12px #000,0 0 20px #000;transform-origin:0 0;opacity:0;transition:opacity .25s}#over small{display:block;font:13px/1.5 system-ui,sans-serif;color:#d8c8b2}
 #pad{position:fixed;left:calc(22px + env(safe-area-inset-left));bottom:calc(26px + env(safe-area-inset-bottom));width:150px;height:150px;border-radius:50%;background:#f2e9dc1f;border:2px solid #f2e9dc66;touch-action:none}
 #pad i{position:absolute;left:43px;top:43px;width:60px;height:60px;border-radius:50%;background:#f0a040cc}
 #pad b{position:absolute;color:var(--ink);font-size:20px;line-height:1;opacity:.8}
@@ -68,6 +69,7 @@ label{display:block;font-weight:600;margin:0 0 6px}input{width:100%;font:18px sy
 </head>
 <body>
 <canvas id="view" aria-label="The cave"></canvas>
+<div id="over" aria-hidden="true" hidden></div>
 <div id="pad" hidden><b style="left:65px;top:9px">&#9650;</b><b style="left:65px;bottom:9px">&#9660;</b><b style="left:9px;top:63px">&#9664;</b><b style="right:9px;top:63px">&#9654;</b><i></i></div>
 <div id="line" role="status" hidden>You just escaped. This is where the cave begins.</div>
 <div id="dev" hidden>Development mode</div>
@@ -87,7 +89,7 @@ label{display:block;font-weight:600;margin:0 0 6px}input{width:100%;font:18px sy
 <input id="credit" type="text" maxlength="30" autocomplete="nickname" autocapitalize="words" spellcheck="false" placeholder="A nickname is fine">
 <button id="go" disabled>Making the rock...</button></form>
 </div></div>
-<link rel="preload" href="data/look.json?v=12271801" as="fetch" crossorigin><link rel="preload" href="data/list.json?v=12271801" as="fetch" crossorigin><script src="rock.js?v=12271801"></script>
-<script type="module" src="walk.js?v=12271801"></script>
+<link rel="preload" href="data/look.json?v=12282002" as="fetch" crossorigin><link rel="preload" href="data/list.json?v=12282002" as="fetch" crossorigin><script src="rock.js?v=12282002"></script>
+<script type="module" src="walk.js?v=12282002"></script>
 </body>
 </html>
