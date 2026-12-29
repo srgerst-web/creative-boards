@@ -1,4 +1,4 @@
-import { cleanWords, WORDS } from './pins.js?v=12282217';
+import { cleanWords, WORDS } from './pins.js?v=12282225';
 const CAVE = 'cave.first-26', keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch { return ''; } };
 export const boardId = id => 'i9a3e000' + id.replace(/\D/g, '');
 export function readNote(text) {
@@ -15,6 +15,7 @@ export async function pickFolder() {
   return new Promise(done => { f.onchange = async () => done(await Promise.all([...f.files].filter(x => /\.json$/i.test(x.name) && x.size < 20000).map(x => x.text()))); f.oncancel = () => done(null); f.click(); });
 }
 export const brought = () => new Set(keep('cave-notes-in').split(' ').filter(v => v)), remember = ids => keep('cave-notes-in', [...new Set([...brought(), ...ids])].join(' '));
+export const seen = ids => { const was = brought(), more = ids.filter(i => i.startsWith('i9a3e000') && !was.has(i)); if (more.length) remember(more); };
 export function sortNotes(texts, onBoard, wordsOnPage) {
   const all = new Map(), was = brought(); let there = 0; for (const t of texts) { const n = readNote(t); if (n) all.set(n.id, n); } const fresh = [], deleted = [];
   for (const n of [...all.values()].sort((a, b) => a.id < b.id ? -1 : 1)) if (onBoard.has(n.id) || wordsOnPage.has(n.words)) there++; else (was.has(n.id) ? deleted : fresh).push(n); return { fresh, deleted, there, any: all.size > 0 };
