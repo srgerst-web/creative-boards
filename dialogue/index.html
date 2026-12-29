@@ -37,7 +37,7 @@ img{display:block;width:100%;border-radius:6px;margin:0 0 10px}
 .label{color:var(--hot);font-weight:600;font-size:16px;margin:0 0 4px}
 .sent{outline:2px solid #6fae5a}
 label{display:block;font-weight:600;margin:0 0 6px}
-input[type=text]{width:100%;font:18px system-ui,sans-serif;padding:11px;color:var(--ink);background:#171311;border:1px solid #6f5a4a;border-radius:5px}
+input[type=text],input[type=password]{width:100%;font:18px system-ui,sans-serif;padding:11px;color:var(--ink);background:#171311;border:1px solid #6f5a4a;border-radius:5px}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 button{font:600 17px system-ui,sans-serif;color:var(--ink);background:#44362c;border:0;border-radius:5px;min-height:50px;padding:8px 18px}
 button:disabled{opacity:.45}
@@ -68,6 +68,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffe07a;outline-offse
 .gone{border-top:1px solid #44362c;padding:10px 0;overflow-wrap:anywhere}
 .settle{border-top:1px solid #44362c;margin-top:14px;padding-top:10px}
 .link{background:none;min-height:44px;padding:0 4px;color:var(--hot);font-weight:400;font-size:15px;text-decoration:underline}
+.unseen{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}.tick{display:flex;gap:10px;align-items:center;min-height:44px;margin:0;font-weight:400}.tick input{width:22px;height:22px;accent-color:var(--hot)}
 .field{margin:0 0 12px}.field input,.field textarea{margin-top:6px;font-weight:400}#ownform h2{margin-top:0}#ownform .row .take{min-height:44px}.tools{border-top:1px solid #44362c;margin-top:14px;padding-top:4px}#mine{margin:14px 0}#newtab{background:none;box-shadow:inset 0 0 0 1px #6f5a4a}
 </style>
 </head>
@@ -82,6 +83,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffe07a;outline-offse
 <div class="row"><button class="send">That's me</button></div>
 </form>
 <div id="board" hidden>
+<div id="account" hidden></div>
 <nav id="cast" class="row" aria-label="Characters" hidden></nav>
 <h2 id="who"></h2>
 <img id="pic" alt="" hidden>
@@ -101,7 +103,9 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffe07a;outline-offse
 // The lines are in lines.json, locked: a link opens only its own character. The script in the owner's Google account checks the link and keeps the recordings.
 const LIVE = 'https://script.google.com/macros/s/AKfycby1u698dh-cG5PyAjBWA3xMGB7CBfX9Zaz7BDPv3lhIeYX8ezSZ3Vyehlyv0GyH0rfF/exec';
 const API = location.hostname === 'localhost' ? '/api' : LIVE;
-const code = location.hash.slice(1);
+let code = location.hash.slice(1);
+// The owner's login link holds the code locked with a password (login.js). Nobody else's page loads that file.
+const login = code.startsWith('login-') ? code : ''; if (login) code = '';
 const $ = id => document.getElementById(id);
 const el = (tag, cls, words) => { const e = document.createElement(tag); if (cls) e.className = cls; if (words) e.textContent = words; return e; };
 const LIMIT = 20, OWNLIMIT = 60;
@@ -302,6 +306,7 @@ const showName = () => { $('me').hidden = false; $('myname').textContent = 'In t
 $('rename').addEventListener('click', () => askName(showName));
 
 (async () => {
+  if (login) try { code = via = await (await import('./login.js?v=1')).enter(login, { el, state: $('state') }); $('state').textContent = 'Opening...'; } catch { $('state').textContent = 'The login could not be loaded. Check your internet and load the page again.'; return; }
   if (!code) { $('state').textContent = 'This page needs the full link you were sent.'; return; }
   try {
     // The lines first: a new character's link is not known to the script, and its file says which old one it travels on.
@@ -309,7 +314,7 @@ $('rename').addEventListener('click', () => askName(showName));
     let file; try { file = await openLines(); } catch { $('state').textContent = noLines; return; }
     if (file?.via) via = file.via;
     const got = await board();
-    if (!got.ok) { $('state').textContent = 'This link does not work. Ask for a new one.'; return; }
+    if (!got.ok) { if (login) (await import('./login.js?v=1')).forget(); $('state').textContent = 'This link does not work. Ask for a new one.'; return; }
     accept(got); owner = got.owner && via === code;
     if (!file) { $('state').textContent = noLines; return; }
     got.parts = file.parts;
@@ -317,6 +322,7 @@ $('rename').addEventListener('click', () => askName(showName));
     cast(got.parts); show(got.parts[0]);
     $('state').hidden = true;
     if (owner) $('board').hidden = false; else if (credit) { $('board').hidden = false; showName(); } else askName(showName);
+    if (owner) (await import('./login.js?v=1')).offer($('account'), { el, code, inside: !!login });
     if (owner) { ({ fromFile } = await import("./own.js?v=8")); takes = (await import("./takes.js?v=8")).start({ code, api: API, el, bar: $("hear"), arrange, seen: file.seen || {}, game: file.game || {}, parts: got.parts, hooks: { cast, show, line: boxFor, place: $("mine"), lines: $("lines") } }); takes.show(shown); }
   } catch { $('state').textContent = 'Could not open the board. Check your internet and load the page again.'; }
 })();
