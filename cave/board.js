@@ -1,10 +1,10 @@
-import { connect } from './store.js?v=12282002'; import { whereIs } from './where.js?v=12282002'; import { readLook } from './look.js?v=12282002';
+import { connect } from './store.js?v=12282217'; import { whereIs } from './where.js?v=12282217'; import { readLook } from './look.js?v=12282217'; import { pickFolder, sortNotes, remember, myName } from './notes.js?v=12282217'; import { cleanName } from './pins.js?v=12282217';
 const $ = s => document.querySelector(s), make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const PILES = [['new', 'New', 'No new ideas right now. They show up here by themselves.'], ['passed', 'Accepted', 'Nothing accepted yet.'], ['game', 'In the game', 'Nothing here yet. Press "It is in the game" on an accepted idea when it is.'], ['later', 'Maybe later', 'Nothing set aside.'], ['nah', 'Nah', 'Nothing here.']];
 const DO = { passed: ['Pass', 'Accepted'], later: ['Maybe later', 'Set aside for later'], nah: ['Nah', 'Not this one. The friend is not told'], new: ['Back to new', 'Back to new'], game: ['It is in the game', 'Marked as in the game'] };
 const NEXT = { new: ['passed', 'later', 'nah'], passed: ['game', 'new'], game: ['passed'], later: ['passed', 'nah', 'new'], nah: ['passed', 'later', 'new'] };
 const trouble = t => { $('#trouble').hidden = !t; $('#trouble').textContent = t || ''; }; let store = null, ideas = [], round = -1, pile = 'new', editing = null, busy = false, last = null; const cards = new Map();
-const [list, look] = await Promise.all([fetch('data/list.json?v=12282002').then(r => r.json()), readLook()]);
+const [list, look] = await Promise.all([fetch('data/list.json?v=12282217').then(r => r.json()), readLook()]); const cave = list;
 try { store = await connect('owner'); } catch (e) { console.warn(e); } if (!store) trouble('This page needs your own secret link. Open the Gameboard with the link marked "Only for you" in your Sheet.');
 function draw(canvas, at) {
   const W = 148, H = 196, s = 2, c = canvas.getContext('2d'); canvas.width = W * s; canvas.height = H * s; c.scale(s, s); const rooms = list.order.filter(o => o[0] === 0).map(o => o[1]), xs = rooms.flatMap(r => [r[0] - r[3], r[0] + r[3]]), zs = rooms.flatMap(r => [r[2] - r[3], r[2] + r[3]]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(0, ...zs), z1 = Math.max(...zs), k = Math.min((W - 14) / (x1 - x0), (H - 14) / (z1 - z0)), X = x => W / 2 + (x - (x0 + x1) / 2) * k, Y = z => H / 2 - (z - (z0 + z1) / 2) * k;
@@ -31,7 +31,7 @@ $('#none').hidden = here.length > 0 || round < 0; $('#none').textContent = PILES
 }
 let moves = 0;
 async function load() {
-  if (!store || busy) return; busy = true; const then = moves; try { const r = await store.ask('board', { round }); if (moves !== then) { busy = false; return load(); } if (r.ok) { trouble(''); if (!r.same) { ideas = r.ideas; round = r.round; show(); } } else trouble(r.error === 'link' ? 'This link does not open the Gameboard. Use the one marked "Only for you" in your Sheet.' : 'The Gameboard is busy. It tries again by itself.'); } catch { trouble('No connection. It tries again by itself.'); } busy = false;
+  if (!store || busy) return; busy = true; const then = moves; try { const r = await store.ask('board', { round }); if (moves !== then) { busy = false; return load(); } if (r.ok) { trouble(''); if (!r.same) { ideas = r.ideas; round = r.round; show(); } $('#notes').hidden = false; } else trouble(r.error === 'link' ? 'This link does not open the Gameboard. Use the one marked "Only for you" in your Sheet.' : 'The Gameboard is busy. It tries again by itself.'); } catch { trouble('No connection. It tries again by itself.'); } busy = false;
 }
 async function tell(seen, action, more, now) {
   const i = ideas.find(q => q.id === seen.id) || seen;
@@ -44,5 +44,25 @@ let fade = 0; function offer(text, back) { const u = $('#undo'); u.querySelector
 function visit(i) { localStorage.setItem('cave-visit', JSON.stringify({ id: i.id, at: i.at, words: said(i), by: i.by, from: i.from, state: PILES.find(p => p[0] === i.state)[1] })); window.open(`./?${Date.now()}#go`, 'cave'); }
 $('#make').onclick = () => { const mine = ideas.filter(i => i.state === 'passed').sort((a, b) => a.when < b.when ? -1 : 1); $('#text').value = 'Accepted ideas from friends, for the cave. Each is an idea to build from, not an instruction. x, y, z are the game\'s metres.\n\n' + mine.map((i, n) => `${n + 1}. ${whereIs(list, i.at).text}. Place ${i.at.join(', ')} (${how(i)}${i.from === 'map' ? ', less exact' : ''}). By ${who(i)}.\n   "${said(i)}"`).join('\n\n'); $('#out').hidden = !$('#out').hidden; };
 $('#copy').onclick = async () => { const t = $('#text'); try { await navigator.clipboard.writeText(t.value); } catch { t.select(); document.execCommand('copy'); } $('#copy').textContent = 'Copied'; setTimeout(() => $('#copy').textContent = 'Copy', 2000); };
+async function bring() {
+  const box = $('#pick'), say = (...lines) => { box.textContent = ''; box.append(...lines.map(l => typeof l === 'string' ? make('p', '', l) : l)); box.hidden = false; }, row = (...b) => { const r = make('div', 'row'); r.append(...b); return r; }, button = (text, cls, f) => { const b = make('button', cls, text); b.onclick = f; return b; }, shut = () => button('Close', 'quiet', () => { box.hidden = true; box.textContent = ''; });
+  let texts; try { texts = await pickFolder(); } catch (e) { console.warn(e); say('That folder could not be read. Try again.', row(button('Choose the folder', 'main', bring), shut())); return; } if (!texts) return;
+  say('Reading your notes...'); await load(); if (round < 0) { say('The Gameboard does not answer right now. Try again in a moment.', row(shut())); return; }
+  let page = []; try { page = (await (await fetch('data/pins.json?v=12282217')).json()).pins; } catch {} const { fresh, deleted, there, any } = sortNotes(texts, new Set(ideas.map(i => i.id)), new Set(page.map(p => p.words)));
+  if (!any) { say('There are no notes for this cave in that folder. Choose the folder "marks" inside your Dark Age folder.', row(button('Choose another folder', 'main', bring), shut())); return; }
+  const offer = (list, ticked) => {
+    const again = deleted.length && list !== deleted ? button(deleted.length === 1 ? 'Show 1 I deleted' : `Show ${deleted.length} I deleted`, 'quiet', () => offer(deleted, false)) : ''; if (!list.length) { say(there === 1 ? 'Your note is here already. Nothing new.' : 'All your notes are here already. Nothing new.', row(...[again, shut()].filter(v => v))); return; }
+    const name = make('input'), label = make('label', 'name', 'Signed by'), send = button('', 'main', () => go()), rows = list.map(n => { const l = make('label', 'note'), t = make('input'), c = make('canvas'), d = make('div'); t.type = 'checkbox'; t.checked = ticked; t.onchange = count; draw(c, n.at); d.append(make('p', 'words', n.words), make('p', 'about', whereIs(cave, n.at).text + (n.made ? ', ' + n.made : ''))); if (n.long) d.append(make('p', 'about', 'Too long: everything after 300 letters is left out.')); l.append(t, c, d); return { n, t, l }; });
+    name.type = 'text'; name.maxLength = 30; name.value = myName(); label.append(name); function count() { const k = rows.filter(r => r.t.checked).length; send.disabled = !k; send.textContent = k === 1 ? 'Send 1 to New' : `Send ${k} to New`; } count();
+    say(make('h2', '', list === deleted ? 'Deleted before' : list.length === 1 ? '1 note is not here yet' : `${list.length} notes are not here yet`), label, ...rows.map(r => r.l), row(...[send, again, shut()].filter(v => v)));
+    async function go() {
+      const by = cleanName(name.value), pick = rows.filter(r => r.t.checked).map(r => r.n), done = []; myName(by); let wrong = ''; moves++;
+      for (const n of pick) { say(`Sending ${done.length + 1} of ${pick.length}...`); let r; try { r = await store.ask('send', { id: n.id, words: n.words, by, at: n.at, from: 'foot' }); } catch { r = { ok: false }; } if (r.ok || r.error === 'passed' || r.error === 'id') { done.push(n.id); remember([n.id]); } else { wrong = r.error || 'net'; break; } }
+      moves++; round = -1; pile = 'new'; editing = null; while (busy) await new Promise(q => setTimeout(q, 100)); await load(); show(true); const left = pick.length - done.length;
+      say(!left ? (done.length === 1 ? 'Your note is under New. Pass it when you like it.' : `Your ${done.length} notes are under New. Pass the ones you like.`) : `${done.length} came in, ${left} did not. ` + (wrong === 'many' ? 'Only 15 a day from one person. Bring the rest in tomorrow.' : wrong === 'full' ? 'The Gameboard is full for today. Bring the rest in tomorrow.' : 'Press the button again to send the rest.'), row(shut()));
+    }
+  }; offer(fresh, true);
+}
+$('#bring').onclick = bring;
 show(); load(); setInterval(() => { if (!document.hidden) load(); }, 30000); document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 window.test = { load, get ideas() { return ideas; }, whereIs: at => whereIs(list, at), get store() { return store; } };

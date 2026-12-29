@@ -16,17 +16,20 @@ textarea{width:100%;font:18px/1.4 system-ui,sans-serif;color:var(--ink);backgrou
 #undo{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:14px;align-items:center;background:#3a2e26;border-radius:6px;padding:8px 8px 8px 16px;box-shadow:0 6px 30px #000a;width:max-content;max-width:calc(100vw - 24px)}
 #none{color:var(--dim);font-size:19px;padding:26px 0}#trouble{background:#5a2a1c;border-radius:5px;padding:10px 14px;margin:0 0 16px}
 @media (max-width:560px){article{grid-template-columns:92px 1fr;gap:14px;padding:14px}article canvas{width:92px;height:122px}.row{grid-column:1/3;margin-top:0}.row button{flex:1 1 auto}.edit{grid-column:1/3}}
+#notes{margin:0 0 20px}#pick{background:var(--card);border-radius:6px;padding:18px 16px;margin-top:12px}#pick h2{font:400 24px/1.2 Georgia,serif;margin:0 0 8px}#pick p{margin:0 0 12px;overflow-wrap:anywhere}#pick label.name{display:block;margin:0 0 14px;font-size:15px;color:var(--dim)}#pick input[type=text]{display:block;width:min(100%,340px);font:18px system-ui,sans-serif;color:var(--ink);background:#120f0d;border:1px solid #6f5a4a;border-radius:5px;padding:10px;margin-top:4px}
+.note{display:grid;grid-template-columns:28px 74px 1fr;gap:12px;align-items:start;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}.note input{width:24px;height:24px;margin:2px 0 0;accent-color:var(--hot)}.note canvas{width:74px;height:98px;background:#0b0908;border-radius:4px}.note .words{font-size:18px;margin:0 0 6px}input:focus-visible{outline:3px solid #ffe07a;outline-offset:2px}
 </style>
 </head>
 <body>
 <main>
 <h1>Gameboard</h1>
 <div id="trouble" role="alert" hidden></div>
+<section id="notes" hidden><button id="bring" class="quiet">Bring in my game notes</button><div id="pick" role="region" aria-label="Notes from the game" hidden></div></section>
 <nav role="tablist" aria-label="Ideas"></nav>
 <div id="tools" hidden><button id="make" class="quiet">List for the builder</button><div id="out" hidden><p class="about">Only passed ideas, with room and place.</p><textarea id="text" readonly rows="12" aria-label="List for the builder"></textarea><div class="row"><button id="copy" class="main">Copy</button></div></div><br></div>
 <div id="cards"></div><p id="none" hidden></p>
 </main>
 <div id="undo" role="status" hidden><span></span><button>Undo</button></div>
-<script type="module" src="board.js?v=12282002"></script>
+<script type="module" src="board.js?v=12282217"></script>
 </body>
 </html>
