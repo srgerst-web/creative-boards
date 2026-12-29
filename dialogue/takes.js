@@ -1,6 +1,7 @@
 // The owner's side of the board: hear the recordings that came in, cleaned up, with the clearest one already picked.
 // Nothing here changes a recording. The raw file stays as it is in Drive; the cleaning happens while you listen.
-import { addVoice, SLIDERS, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=7';
+import { addVoice, SLIDERS, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=8';
+import { makeOwn } from './own.js?v=8';
 export const RATE = 48000, N = 1024, HOP = 256;
 const FRAME = 960;
 const db = v => 20 * Math.log10(v + 1e-9);
@@ -179,11 +180,13 @@ export function readNote(picks, id) {
   return { at: Number(first[1]), words };
 }
 
-export function start({ code, api, el, bar, arrange, seen, parts }) {
+export function start({ code, api, el, bar, arrange, seen, game, parts, hooks }) {
   for (const p of parts) if (p.voice) addVoice(p.id, p.voice);
   // Settled or not: the file says so, unless the owner pressed the button after the file was made. A press is kept beside the picks as "done <line>" = "yes <time>" or "no <time>".
   // The file remembers in "seen" which presses it already took in, so an old press never overrules a newer file.
-  const pressed = l => { const m = picks['done ' + l.id]; return m && m !== seen[l.id] ? m.startsWith('yes') : null; }, isDone = l => pressed(l) ?? !!l.done;
+  const pressed = l => { const m = picks['done ' + l.id]; return m && (l.own || m !== seen[l.id]) ? m.startsWith('yes') : null; }, isDone = l => pressed(l) ?? !!l.done;
+  // "send <line>" = "<take> <time> <voice setting> <pitch we set by itself>": what went to the game, as it sounded then. The file's "game" says which of these times are in the game already.
+  const sentOf = l => { const m = /^(\S+) (\d+) ((?:-?[\d.]+ ){4}-?[\d.]+) ([\d.]+)$/.exec(picks['send ' + l.id] || ''); return m && isDone(l) ? { take: m[1], at: m[2], voice: unpack(m[3]), by: Number(m[4]) } : null; }, pending = {};
   let takes = [], gone = [], all = [], picks = {}, open = false, how = 'cave', now = null, ctx = null, source = null, playing = null, running = 0, turn = 0;
   let lastPlay = null, ready = false;
   const waiting = [], heard = new Map(), get = q => fetch(api + '?code=' + encodeURIComponent(code) + q).then(r => r.json());
@@ -194,6 +197,11 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
     const r = await fetch(api, { method: 'POST', body: JSON.stringify({ code, action: 'pick', line: key, take: words }) }).then(r => r.json()); if (!r.ok) throw new Error('mark');
     if (words) picks[key] = words; else delete picks[key];
   };
+  // Several marks that belong together. The page shows them at once; if one cannot be saved, all of them are taken back.
+  async function settleAs(marks) { const was = {}; for (const k in marks) { was[k] = picks[k]; pending[k] = marks[k]; put(k, marks[k]); } draw(); try { for (const k in marks) await mark(k, marks[k]); } catch (e) { for (const k in was) put(k, was[k]); throw e; } finally { for (const k in marks) delete pending[k]; } }
+  const put = (k, v) => { if (v) picks[k] = v; else delete picks[k]; };
+  // The owner's own tabs and lines, laid over the page each time the store is read.
+  const own = makeOwn({ parts, el, mark, picks: () => picks, takes: () => all, isDone, ask, hooks: { ...hooks, draw: () => { sliders(); draw(); } } });
   const sort = () => { gone = all.filter(t => picks[delKey(t.id)]); takes = all.filter(t => !picks[delKey(t.id)]); };
 
   // A few at a time, so Google does not refuse.
@@ -209,7 +217,7 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
     return heard.get(id);
   };
 
-  async function play(id, button, say) {
+  async function play(id, button, say, as) {
     const same = playing === button; stop(); if (same) return;
     ctx ??= new AudioContext(); ctx.resume();
     lastPlay = [id, button, say];
@@ -218,17 +226,17 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
     if (!t) { stop(); say('Could not open that take. Try again.'); return; }
     let buf;
     if (how === 'raw') { buf = ctx.createBuffer(1, t.raw.length, RATE); buf.copyToChannel(t.raw, 0); }
-    else { const part = now, by = await autoFor(part, id), base = voiceOf(part, personOf(part, takes.find(t => t.id === id)?.line)), v = { ...base, pitch: Math.max(0.78, Math.min(1.25, base.pitch * by)), size: base.size * by ** 0.4 }; if (mine !== turn) return; const key = how + ' ' + pack(v); if (t.made.key !== key) t.made = { key, buf: finish(t.raw, t.m, how, v, toneFor(part.id)) }; buf = await t.made.buf; }
+    else { const part = now, by = as?.by || await autoFor(part, id), base = as?.voice || voiceOf(part, personOf(part, takes.find(t => t.id === id)?.line)), v = { ...base, pitch: Math.max(0.78, Math.min(1.25, base.pitch * by)), size: base.size * by ** 0.4 }; if (mine !== turn) return; const key = how + ' ' + pack(v); if (t.made.key !== key) t.made = { key, buf: finish(t.raw, t.m, how, v, toneFor(part.id)) }; buf = await t.made.buf; }
     if (mine !== turn) return;
     source = ctx.createBufferSource(); source.buffer = buf; source.connect(ctx.destination);
     source.onended = () => { if (mine === turn) stop(); };
     source.start();
   }
 
-  function rack(box, id) {
-    box.querySelector('.rack')?.remove(); delete chosenOf[id];
+  function rack(box, id, l) {
+    box.querySelector('.rack')?.remove(); delete chosenOf[id]; if (!l.old && isDone(l)) return sentRack(box, l);
     const mine = takes.filter(t => t.line === id); if (!mine.length && !told[id]) return;
-    const rack = el('div', 'rack'), row = el('div', 'row'), msg = el('p', 'msg'), main = el('button', 'send', 'Play'), auto = el('button', '', 'Pick for me');
+    const rack = el('div', 'rack'), row = el('div', 'row'), msg = el('p', 'msg'), main = el('button', '', 'Play'), auto = el('button', '', 'Pick for me'), off = el('button', 'send', 'Send to the game');
     if (!mine.length) { rack.append(el('p', 'msg', told[id])); box.append(rack); return; }
     const list = el('div', 'row'), say = t => { msg.textContent = t; };
     msg.setAttribute('role', 'status');
@@ -237,7 +245,7 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
     const buttons = mine.map(t => { const b = el('button', 'take', label(t)); b.addEventListener('click', () => pick(t)); return b; });
     const paint = () => {
       const c = chosen(), own = mine.some(t => t.id === picks[id]);
-      buttons.forEach((b, i) => b.setAttribute('aria-pressed', mine[i] === c)); auto.hidden = !own || mine.length < 2; main.disabled = !c;
+      buttons.forEach((b, i) => b.setAttribute('aria-pressed', mine[i] === c)); auto.hidden = !own || mine.length < 2; main.disabled = off.disabled = !c;
       if (!c) return;
       const f = results[mine.indexOf(c)]?.m.faults || [];
       say((own ? 'Your pick: ' : mine.length > 1 ? 'Clearest: ' : 'Only take: ') + label(c) + (f.length ? ' (' + f.join(', ') + ')' : '') + '.');
@@ -247,30 +255,54 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
       catch { if (old) picks[id] = old; else delete picks[id]; paint(); say('Could not save your pick. Try again.'); } };
     const pick = t => { if (picks[id] !== t.id) save(t.id); if (playing) stop(); play(t.id, main, say); };
     main.addEventListener('click', () => play(chosen().id, main, say)); auto.addEventListener('click', () => { stop(); save(null); });
-    row.append(main, auto); list.append(...mine.map((t, i) => { const p = el('div', 'pair'); p.append(buttons[i], remover(t, say)); return p; }));
+    off.hidden = !!l.old; off.addEventListener('click', () => { if (chosen()) submit(l, chosen()); });
+    row.append(main, off, auto); list.append(...mine.map((t, i) => { const p = el('div', 'pair'); p.append(buttons[i], remover(t, say)); return p; }));
     rack.append(el('p', 'dim', mine.length === 1 ? '1 recording came in' : mine.length + ' recordings came in'), list, row, msg); if (told[id]) rack.append(el('p', 'msg', told[id])); box.append(rack);
     paint(); if (!chosen()) say('Listening to them...');
     Promise.all(mine.map(t => hear(t.id))).then(r => { results = r; best = mine.reduce((a, t, i) => r[i] && (!a || r[i].m.score > r[mine.indexOf(a)].m.score) ? t : a, null); if (!chosen()) say('Could not open these. Press Check for new.'); else paint(); });
   }
 
-  // First tap asks, second tap deletes. A quick double tap does nothing, and after a few seconds it stops asking.
+  // What went to the game: only to hear, as it was sent, and the way back.
+  function sentRack(box, l) {
+    const s = sentOf(l), t = takes.find(t => t.id === (s ? s.take : picks[l.id])) || (s ? null : takes.find(t => t.line === l.id)), r = el('div', 'rack'), row = el('div', 'row'), msg = el('p', 'msg'), main = el('button', '', 'Play'), back = el('button', '', 'Bring it back'), say = t => { msg.textContent = t; };
+    msg.setAttribute('role', 'status'); if (t) { chosenOf[l.id] = () => t; main.addEventListener('click', () => play(t.id, main, say, s)); row.append(main); } row.append(back);
+    r.append(el('p', 'dim', (t ? t.label + '. ' : '') + (s && game[l.id] === s.at ? 'In the game.' : 'On its way into the game.') + (l.own || l.done ? '' : ' Friends see the line until the next update.')), row, msg); if (told[l.id]) say(told[l.id]); box.append(r);
+    back.addEventListener('click', () => { told[l.id] = ''; toast.hidden = true; settleAs({ ['done ' + l.id]: 'no ' + Date.now() }).catch(() => { told[l.id] = 'Could not save that. Try again.'; draw(); }); });
+  }
+  // Off the desk: this take, with the voice as it stands. The line leaves at once, the saving goes on behind it.
+  const toast = el('div', 'toast'); toast.hidden = true; toast.setAttribute('role', 'status'); document.body.append(toast); let toasted;
+  const left = p => p.lines.filter(l => !l.old && !isDone(l)).length, everyone = () => [...parts, ...own.tabs];
+  function tellSent(l, words) { const n = left(now), b = el('button', '', 'Bring it back'); clearTimeout(toasted); toast.replaceChildren(el('span', '', words || 'Sent to the game. ' + (n ? n + ' left in ' + now.title + '.' : 'Nothing left in ' + now.title + '.'))); if (!words) toast.append(b); toast.hidden = false; toasted = setTimeout(() => { toast.hidden = true; }, 9000);
+    b.addEventListener('click', async () => { toast.hidden = true; await busy; settleAs({ ['done ' + l.id]: 'no ' + Date.now() }).catch(() => tellSent(l, 'Could not bring it back. Look under "Sent" and try again.')); }); }
+  let busy = null;
+  async function submit(l, t) {
+    const part = now, voice = pack(voiceOf(part, personOf(part, l.id))), at = Date.now(); told[l.id] = ''; let done; busy = new Promise(y => { done = y; });
+    const by = await autoFor(part, t.id).catch(() => 1);
+    const saved = settleAs({ [l.id]: t.id, ['send ' + l.id]: t.id + ' ' + at + ' ' + voice + ' ' + +by.toFixed(3), ['done ' + l.id]: 'yes ' + at }); if (now === part) tellSent(l);
+    try { await saved; } catch { told[l.id] = 'This did not get through to the game. Check your internet and send it again.'; draw(); tellSent(l, 'That did not get through. The line is back on the page.'); } done();
+  }
+  // How many are left, on every tab and in words.
+  function counts() {
+    let all = 0; for (const p of everyone()) { const n = left(p), b = [...document.querySelectorAll('#cast button')].find(b => b.dataset.id === p.id); all += n; if (!b) continue; b.querySelector('.n')?.remove(); const s = el('span', 'n', n ? ' ' + n : ' \u2713'); s.setAttribute('aria-label', n ? n + ' left' : 'all sent'); b.append(s); }
+    const n = left(now); return (n ? n + (n === 1 ? ' line' : ' lines') + ' left in ' + now.title : 'Nothing left in ' + now.title) + ', ' + all + ' on the whole board. ';
+  }
+
+  // The same question everywhere, in the same words as on the Gameboard. It stands where it was asked.
+  function ask(at, question, yes) {
+    document.querySelectorAll('.asks').forEach(a => a.querySelector('.keep').click()); const d = el('div', 'asks'), r = el('div', 'row'), y = el('button', 'yes', 'Delete'), n = el('button', 'keep', 'Keep it'), msg = el('p', 'msg'), from = document.activeElement; msg.setAttribute('role', 'status');
+    n.addEventListener('click', () => { d.remove(); from?.focus?.({ preventScroll: true }); }); y.addEventListener('click', async () => { y.disabled = n.disabled = true; msg.textContent = 'Deleting...'; try { await yes(); d.remove(); } catch { y.disabled = n.disabled = false; msg.textContent = 'Could not delete it. Try again.'; } });
+    r.append(y, n); d.append(el('p', '', question), r, msg); at.append(d); n.focus({ preventScroll: true }); d.scrollIntoView({ block: 'nearest' });
+  }
   const told = {};
   function remover(t, say) {
-    const b = el('button', 'del', 'Delete'); let asked = 0, timer; b.setAttribute('aria-label', 'Delete ' + t.label);
-    const calm = () => { asked = 0; b.textContent = 'Delete'; b.classList.remove('sure'); b.setAttribute('aria-label', 'Delete ' + t.label); };
-    b.addEventListener('click', async () => {
-      if (!asked) { asked = Date.now(); b.textContent = 'Sure?'; b.classList.add('sure'); b.setAttribute('aria-label', 'Sure? Delete ' + t.label); timer = setTimeout(calm, 6000); return; }
-      if (Date.now() - asked < 400) return;
-      clearTimeout(timer); b.disabled = true; b.textContent = 'Deleting...';
-      try {
+    const b = el('button', '', 'Delete'); b.setAttribute('aria-label', 'Delete ' + t.label);
+    b.addEventListener('click', () => ask(b.closest('.rack'), 'Delete ' + t.label + '? It goes off this page. The recording itself stays kept in your Drive.', async () => {
         await mark(delKey(t.id), 'yes ' + Date.now()); sort(); told[t.line] = t.label + ' is deleted. The file stays in your Drive, and you can bring it back at the bottom of this page.';
         // The rest follows from it: no pick on a take that is gone, and a settled line without takes is open again.
-        const l = now.lines.find(l => l.id === t.line);
+
         if (picks[t.line] === t.id) await mark(t.line, '');
-        if (l && !l.old && isDone(l) && !takes.some(x => x.line === t.line)) { await mark('done ' + t.line, 'no ' + Date.now()); told[t.line] += ' No recordings are left, so this line is open again.'; }
         draw();
-      } catch { if (gone.includes(t)) draw(); else { b.disabled = false; calm(); say('Could not delete it. Try again.'); } }
-    });
+    }));
     return b;
   }
   function bin() {
@@ -292,7 +324,7 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
   // Voice settings are kept beside the picks, under the name "voice <character>". Where several people share a page, the file says who says what (people),
   // and each has a setting of their own, "voice <character>-<person>". Without one they start from the character's setting, which is only read here, never changed.
   const chosenOf = {}, unfolded = new Set(), saving = {}, unsaved = {};
-  const personOf = (part, line) => part.people?.find(p => p.lines.includes(line)) || null, keyOf = (part, person) => 'voice ' + part.id + (person ? '-' + person.id : '');
+  const personOf = (part, line) => part.people?.find(p => p.lines.includes(line)) || null, keyOf = (part, person) => 'voice ' + part.id + (person?.id ? '-' + person.id : '');
   const voiceOf = (part, person) => person && unpack(picks[keyOf(part, person)]) || unpack(picks['voice ' + part.id]) || startFor(part.id);
   const auto = el('p', 'dim');
   const byWho = async (part, who) => (await Promise.all(takes.filter(t => t.who === who && part.lines.some(l => l.id === t.line)).map(t => hear(t.id)))).flatMap(t => t ? t.hz : []);
@@ -350,36 +382,25 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
   }
   // Under each line: whose voice it is, and the way to those sliders.
   function speaker(box, l) {
-    box.querySelector('.speaker')?.remove(); const person = personOf(now, l.id); if (!person) return;
+    box.querySelector('.speaker')?.remove(); const person = personOf(now, l.id); if (!person || !l.old && isDone(l)) return;
     const p = el('p', 'dim speaker', 'Voice: ' + person.title + ' '), b = el('button', 'link', 'Change it'); b.setAttribute('aria-label', 'Change the voice of ' + person.title); p.append(b);
     b.addEventListener('click', () => { const d = voice.querySelector('[data-person="' + person.id + '"]'); d.open = true; d.scrollIntoView({ block: 'start' }); d.firstChild.focus({ preventScroll: true }); });
     box.querySelector('.words').after(p);
   }
   async function load() {
     fresh.disabled = true; note.textContent = 'Looking for recordings...';
-    try { const r = await get('&takes=1'); if (!r.ok) throw 0; all = nameTakes(readIds(r.takes)); picks = r.picks; for (const k in unsaved) if (unsaved[k]) picks[k] = unsaved[k]; else delete picks[k]; const count = {};
+    try { const r = await get('&takes=1'); if (!r.ok) throw 0; all = nameTakes(readIds(r.takes)); picks = r.picks; for (const k in unsaved) if (unsaved[k]) picks[k] = unsaved[k]; else delete picks[k]; for (const k in pending) put(k, pending[k]); const count = {};
       // Numbered before anything is taken out, so take 3 stays take 3.
       for (const t of all) { const k = t.line + ' ' + t.who; count[k] = (count[k] || 0) + 1; t.label = t.who + ', take ' + count[k]; }
-      for (const k in told) delete told[k]; sort(); ready = true; sliders(); draw(); }
+      for (const k in told) delete told[k]; sort(); ready = true; own.sync(); sliders(); draw(); }
     catch (e) { console.error(e.stack || e); note.textContent = 'Could not get the recordings. Press Check for new.'; }
     fresh.disabled = false;
-  }
-  // The button that settles a line, or brings it back.
-  function settle(box, l) {
-    box.querySelector('.settle')?.remove(); if (l.old) return;
-    const d = isDone(l), waits = pressed(l) !== null && d !== !!l.done, row = el('div', 'settle'), b = el('button', '', d ? 'Bring it back' : 'This one is done'), msg = el('p', 'msg', waits ? (d ? 'Friends still see it. It is hidden for them after the next update.' : 'Friends see it again after the next update.') : '');
-    msg.setAttribute('role', 'status'); row.append(b, msg); box.append(row);
-    b.addEventListener('click', async () => {
-      const key = 'done ' + l.id, old = picks[key], mark = (d ? 'no ' : 'yes ') + Date.now(); b.disabled = true; msg.textContent = 'Saving...';
-      try { const r = await fetch(api, { method: 'POST', body: JSON.stringify({ code, action: 'pick', line: key, take: mark }) }).then(r => r.json()); if (!r.ok) throw 0; picks[key] = mark; draw(); }
-      catch { if (old) picks[key] = old; b.disabled = false; msg.textContent = 'Could not save that. Try again.'; }
-    });
   }
   // The owner's note to whoever records this line. The friend sees it once it went through our file, not before.
   const noteOf = l => { const n = readNote(picks, l.id); return n && n.at > (l.noteAt || 0) ? { words: n.words, waits: n.words !== (l.note || '') } : { words: l.note || '', waits: false }; };
   const typing = {};
   function noting(box, l) {
-    box.querySelector('.noting')?.remove(); if (l.old) return;
+    box.querySelector('.noting')?.remove(); if (l.old || l.own) return;
     const has = noteOf(l), shown = box.querySelector('.note'), d = isDone(l); shown.hidden = d || !has.words; shown.lastChild.textContent = has.words; if (d) return;
     const wrap = el('div', 'noting'), b = el('button', '', has.words ? 'Change your note' : 'Write a note'), form = el('div'), field = el('textarea'), save = el('button', 'send', 'Save note'), leave = el('button', '', 'Cancel'), row = el('div', 'row'), msg = el('p', 'msg', has.waits ? (has.words ? 'Saved. Friends see this note after the next update.' : 'Note taken away. Friends stop seeing it after the next update.') : '');
     msg.setAttribute('role', 'status'); field.maxLength = NOTE; field.rows = 3; field.placeholder = 'For example: slower, and more tired'; field.setAttribute('aria-label', 'Your note for whoever records this line'); form.append(field, row); row.append(save, leave);
@@ -393,16 +414,16 @@ export function start({ code, api, el, bar, arrange, seen, parts }) {
       try { const pieces = cutNote(words, Date.now()); for (let i = pieces.length; i > 0; i--) await mark('note ' + l.id + ' ' + i, pieces[i - 1]); delete typing[l.id]; noting(box, l); }
       catch { save.disabled = leave.disabled = field.disabled = false; msg.textContent = 'Could not save your note. Try again.'; }
     });
-    wrap.append(b, form, msg); (box.querySelector('.rack') || box.querySelector('.settle')).before(wrap);
+    wrap.append(b, form, msg); const r = box.querySelector('.rack'); if (r) r.before(wrap); else box.append(wrap);
   }
   function draw() {
     stop(); if (!now || !ready) return;
     const n = now.lines.reduce((s, l) => s + takes.filter(t => t.line === l.id).length, 0);
-    note.textContent = n + (n === 1 ? ' recording' : ' recordings') + ' for ' + now.title + ', ' + takes.length + ' in all.';
+    note.textContent = counts() + n + (n === 1 ? ' recording' : ' recordings') + ' for ' + now.title + ', ' + takes.length + ' in all.';
     arrange(now, isDone);
-    now.lines.forEach((l, i) => { rack(now.box[i], l.id); settle(now.box[i], l); noting(now.box[i], l); speaker(now.box[i], l); if (l.old) now.box[i].hidden = !takes.some(t => t.line === l.id); });
-    bin(); if (now.people) sliders();
+    now.lines.forEach((l, i) => { rack(now.box[i], l.id, l); noting(now.box[i], l); speaker(now.box[i], l); own.tools(now.box[i], l); if (l.old) now.box[i].hidden = !takes.some(t => t.line === l.id); });
+    bin(); own.removed(); if (now.people) sliders();
   }
   fresh.addEventListener('click', load); load();
-  return { show(part) { now = part; lastPlay = null; sliders(); draw(); }, stop };
+  return { show(part) { now = part; lastPlay = null; own.show(part); sliders(); draw(); }, stop, load, own };
 }

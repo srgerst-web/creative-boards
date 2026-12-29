@@ -62,15 +62,13 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffe07a;outline-offse
 .note{border-left:4px solid var(--hot);background:#171311;border-radius:0 5px 5px 0;padding:10px 12px;margin:10px 0 0;overflow-wrap:anywhere}
 .note b{display:block;color:var(--hot);font-size:15px}
 .pair{display:flex;gap:4px;max-width:100%}
-.del{background:none;font-weight:400;font-size:15px;color:var(--dim);text-decoration:underline;padding:8px 10px}
-.del.sure{background:#c3230d;color:#fff;font-weight:600;text-decoration:none}
-.noting{margin-top:12px}
-textarea{width:100%;font:18px/1.4 system-ui,sans-serif;padding:11px;color:var(--ink);background:#171311;border:1px solid #6f5a4a;border-radius:5px}
-textarea:focus-visible,summary:focus-visible{outline:3px solid #ffe07a;outline-offset:2px}
-summary{min-height:44px;line-height:44px;font-weight:600}
+.asks{border-top:1px solid #44362c;margin-top:14px;padding-top:10px}.asks .yes{background:#c3230d;color:#fff}
+.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9;display:flex;gap:12px;align-items:center;justify-content:space-between;width:min(560px,calc(100% - 32px));box-sizing:border-box;padding:12px 14px;border-radius:8px;background:#2c221c;box-shadow:0 0 0 1px #6f5a4a,0 8px 30px #000}.toast[hidden]{display:none}
+#cast .n{font-weight:400;opacity:.7}#sent>summary{font-weight:400}#sent .box{padding-left:0;padding-right:0;border-top:1px solid #44362c;border-radius:0;margin:10px 0 0;opacity:.85}#sent .words{font-size:1.1rem;line-height:1.4}
 .gone{border-top:1px solid #44362c;padding:10px 0;overflow-wrap:anywhere}
 .settle{border-top:1px solid #44362c;margin-top:14px;padding-top:10px}
 .link{background:none;min-height:44px;padding:0 4px;color:var(--hot);font-weight:400;font-size:15px;text-decoration:underline}
+.field{margin:0 0 12px}.field input,.field textarea{margin-top:6px;font-weight:400}#ownform h2{margin-top:0}#ownform .row .take{min-height:44px}.tools{border-top:1px solid #44362c;margin-top:14px;padding-top:4px}#mine{margin:14px 0}#newtab{background:none;box-shadow:inset 0 0 0 1px #6f5a4a}
 </style>
 </head>
 <body>
@@ -95,6 +93,7 @@ summary{min-height:44px;line-height:44px;font-weight:600}
 <p id="howto">Press Record, act it out, press Stop. Happy with it? Press Send. Skip any you like, and go as big as you want.</p>
 <p class="dim">What you send goes in our game and nowhere else. No AI copies of your voice, promise.</p>
 <p class="dim" id="me" hidden><span id="myname"></span> <button id="rename" class="link">Change</button></p>
+<div id="mine" hidden></div>
 <div id="lines"></div>
 </div>
 </main>
@@ -105,7 +104,7 @@ const API = location.hostname === 'localhost' ? '/api' : LIVE;
 const code = location.hash.slice(1);
 const $ = id => document.getElementById(id);
 const el = (tag, cls, words) => { const e = document.createElement(tag); if (cls) e.className = cls; if (words) e.textContent = words; return e; };
-const LIMIT = 20;
+const LIMIT = 20, OWNLIMIT = 60;
 let active = null, starting = false, takes = null, owner = false;
 const player = new Audio();
 
@@ -115,12 +114,12 @@ try { phone = localStorage.getItem('voice') || phone; localStorage.setItem('voic
 if (credit.includes('--')) credit = credit.replace(/--+/g, '-');
 // The script keeps only letters, digits, spaces and dashes, 30 in all. An apostrophe is swapped for the letter that looks like one.
 const tidy = s => { let t = s.normalize('NFC').replace(/['\u2018\u2019`]/g, '\u02bc').replace(/[^\p{L}\p{N} \u02bc-]/gu, ' ').replace(/--+/g, '-').replace(/(^|\s)-+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim(); while (t.length > 20) t = [...t].slice(0, -1).join('').trim(); return t; };
-const sentAs = () => credit ? credit + ' ' + phone.replace(/\D/g, '') : phone;
+const sentAs = own => credit || own ? (credit || 'The director') + ' ' + phone.replace(/\D/g, '') : phone;
 // The script only takes line ids that stand in the owner's old Sheet. A newer line travels under an old id of the same character (its carrier), with its own id in front of the name: "h10--Name 123456".
 // No name can hold two dashes, see tidy. The board files it under the right line again (takes.js). The hidden number stays whole; a long name gets shorter.
 const carried = (id, who) => { const [, name, number] = /^(.*) (\d+)$/.exec(who), room = 30 - id.length - 2 - number.length - 1; let n = name; while (n.length > room) n = [...n].slice(0, -1).join('').trim(); return id + '--' + n + ' ' + number; };
 let accepts = {}, via = code;
-const envelope = l => { const ids = accepts[l.home] || []; return ids.includes(l.id) ? { line: l.id, name: sentAs() } : { line: ids[0], name: carried(l.id, sentAs()) }; };
+const envelope = l => { const ids = accepts[l.home] || []; return ids.includes(l.id) ? { line: l.id, name: sentAs(l.own) } : { line: ids[0], name: carried(l.id, sentAs(l.own)) }; };
 const board = () => fetch(API + '?code=' + encodeURIComponent(via)).then(r => r.json());
 const accept = got => { accepts = Object.fromEntries(got.parts.map(p => [p.id, p.lines.map(l => l.id)])); };
 
@@ -143,7 +142,7 @@ const toBase64 = blob => new Promise((yes, no) => { const r = new FileReader(); 
 
 // One physical trick for each character, to hold through every line.
 const TRICKS = {
-  helias: 'Sit up straight, breathe slow, take your time. For the fight, step back from the phone and let it out.',
+  helias: 'Sit up straight, breathe slow, take your time. For the shout, step back from the phone and let it out.',
   keeper: 'Chin down, slow, from the chest. You are bored.',
   guards: 'Do ten jumping jacks first, so you are really out of breath.',
   far: 'Stand a few steps from the phone and face the wall.',
@@ -154,20 +153,27 @@ const TRICKS = {
 };
 function line(part) {
   const box = el('div', 'box'), row = el('div', 'row'), msg = el('p', 'msg');
-  const rec = el('button', 'rec', 'Record'), play = el('button', '', 'Listen'), send = el('button', 'send', 'Send');
+  const rec = el('button', 'rec', 'Record'), play = el('button', '', 'Listen'), send = el('button', 'send', owner ? 'Save' : 'Send');
   msg.setAttribute('role', 'status');
   let take = null, url = null;
   play.hidden = send.hidden = true;
   row.append(rec, play, send);
   // Words wholly in brackets are something to do, not something to say.
   const words = part.words.trim(), act = /^\([^()]+\)[.!]?$/.test(words), doing = words.replace(/^\(|\)[.!]?$/g, '');
-  box.append(el('p', 'label', act ? 'No words, just do this:' : 'Say this:'), el('p', 'words', act ? doing[0].toUpperCase() + doing.slice(1) : '\u201c' + words.replace(/^["\u201c]|["\u201d]$/g, '') + '\u201d'));
+  box.append(el('p', 'label', act ? (part.says ? part.says + ' does this:' : 'No words, just do this:') : part.says ? part.says + ' says:' : 'Say this:'), el('p', 'words', act ? doing[0].toUpperCase() + doing.slice(1) : '\u201c' + words.replace(/^["\u201c]|["\u201d]$/g, '') + '\u201d'));
   // An old line can still be listened to on the owner's board, but nobody records it any more.
   if (part.old) { box.firstChild.textContent = 'Old line, no longer asked for:'; box.hidden = true; return box; }
   if (part.how) box.append(el('p', 'dim', 'How: ' + part.how));
   const note = el('p', 'note'); note.append(el('b', '', 'A note from the director'), el('span', '', part.note)); note.hidden = !part.note; box.append(note);
   // A settled line is only heard, on the owner's board. The recording buttons come back with it.
   row.classList.add('ask'); box.append(row, msg);
+
+  const got = blob => { take = blob; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(take); rec.classList.remove('on'); rec.textContent = 'Record again'; play.hidden = send.hidden = false; send.disabled = false; send.textContent = owner ? 'Save' : 'Send'; msg.textContent = owner ? 'Listen to it, then save it.' : 'Listen to it, then send it.'; };
+  // Own lines can also be a sound file from this PC or phone.
+  if (part.own) {
+    const pick = el('button', '', 'Choose a file'), file = el('input'); file.type = 'file'; file.accept = 'audio/*,.mp3,.m4a,.wav,.ogg'; file.hidden = true; row.append(pick, file); pick.addEventListener('click', () => { if (!active && !starting) file.click(); });
+    file.addEventListener('change', async () => { const f = file.files[0]; file.value = ''; if (!f) return; rec.disabled = pick.disabled = true; msg.textContent = 'Opening it...'; try { got(await part.fromFile(f, OWNLIMIT, t => { msg.textContent = t; })); } catch (e) { msg.textContent = e.message || 'That file did not work.'; } rec.disabled = pick.disabled = false; });
+  }
 
   rec.addEventListener('click', async () => {
     if (active) { if (active.box === box && active.ready) active.stop(); return; }
@@ -183,12 +189,10 @@ function line(part) {
     const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t));
     const r = new MediaRecorder(mic, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 128000 }), parts = [], began = Date.now();
     r.ondataavailable = e => e.data.size && parts.push(e.data);
-    const clock = setInterval(() => { const s = (Date.now() - began) / 1000; if (active?.ready) msg.textContent = 'Speak now. ' + s.toFixed(0) + ' seconds'; if (s > LIMIT) active?.stop(); }, 250);
+    const clock = setInterval(() => { const s = (Date.now() - began) / 1000; if (active?.ready) msg.textContent = 'Speak now. ' + s.toFixed(0) + ' seconds'; if (s > (part.own ? OWNLIMIT : LIMIT)) active?.stop(); }, 250);
     r.onstop = () => {
       clearInterval(clock); mic.getTracks().forEach(t => t.stop()); active = null;
-      take = new Blob(parts, { type: r.mimeType }); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(take);
-      rec.classList.remove('on'); rec.textContent = 'Record again'; play.hidden = send.hidden = false; send.disabled = false; send.textContent = 'Send';
-      msg.textContent = 'Listen to it, then send it.';
+      got(new Blob(parts, { type: r.mimeType }));
     };
     // The first moment after a microphone opens is often lost, and people start and stop right on their words. So keep a little on both sides.
     const mine = active = { box, ready: false, stop() { if (mine.ending) return; mine.ending = true; setTimeout(() => { if (r.state !== 'inactive') r.stop(); }, document.hidden ? 0 : 250); } };
@@ -197,7 +201,7 @@ function line(part) {
   });
   play.addEventListener("click", () => { takes?.stop(); player.src = url; player.play().catch(() => { msg.textContent = 'Could not play it. You can still send it.'; }); });
   send.addEventListener('click', async () => {
-    send.disabled = rec.disabled = true; msg.textContent = 'Sending...';
+    send.disabled = rec.disabled = true; msg.textContent = owner ? 'Saving...' : 'Sending...';
     try {
       // Sent as plain text on purpose: Google's script cannot answer the browser's check for other kinds.
       const audio = await toBase64(take), post = () => fetch(API, { method: 'POST', body: JSON.stringify({ code: via, ...envelope(part), agreed: true, mime: take.type, audio }) }).then(r => r.json());
@@ -205,8 +209,8 @@ function line(part) {
       // The Sheet may have changed since this page was opened: ask once which ids it knows now.
       if (!answer.ok && answer.error === 'link') { const again = await board(); if (again.ok) { accept(again); answer = await post(); } }
       if (!answer.ok) throw new Error(answer.error);
-      box.classList.add('sent'); send.textContent = 'Sent'; msg.textContent = 'Sent. Thank you!';
-    } catch { send.disabled = false; msg.textContent = 'It did not go through. Check your internet and press Send again.'; }
+      box.classList.add('sent'); send.textContent = owner ? 'Saved' : 'Sent'; msg.textContent = owner ? 'Saved. It stands below, ready for the game.' : 'Sent. Thank you!'; if (owner) takes?.load();
+    } catch { send.disabled = false; msg.textContent = 'It did not go through. Check your internet and press ' + (owner ? 'Save' : 'Send') + ' again.'; }
     rec.disabled = false;
   });
   return box;
@@ -216,34 +220,45 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) activ
 
 // The picture and the setting for each character: where you are, and what is going on.
 const SETTINGS = {
-  helias: ['helias', "The world once called you a hero. Now you've hung in this cage for weeks, and somebody new just woke up in the one beside you. You're tired, but nothing down here scares you."],
-  keeper: ['keeper', "You run this place. People hang in cages, and you lower them one at a time. To you it's just a job."],
-  guards: ['guards', "A prisoner is fighting back in a narrow stone passage, and he won't stay down. It takes all of you to hold him."],
+  helias: ['helias', "The world once called you a hero. Now you've hung in this cage for a long time, and somebody new just woke up in the one beside you. You're tired, but nothing down here scares you."],
+  keeper: ['keeper', "You look after the cages. People hang in them, and you lower them one at a time. To you it's just a job."],
+  guards: ['guards', "Two guards who fetch the prisoners. They have nothing to say right now."],
   far: ['water', "You're in a cage far across the cave, alone in the dark. You can hear other prisoners, but you can't see them."],
-  raised: ['raised', 'You died down here, and they brought you back. Only one thing is left in your head from when you were alive.'],
-  dark: ['dark', "It's pitch black and you're locked in a cage. Don't let the guards hear you."],
-  jailer: ['hall', "You've kept the deepest cages longer than anybody remembers. Now somebody has finally made it down to you."],
-  others: ['stream', "You're locked in a cage deep in the cave. A stranger with a little lamp is sneaking past, and the ones who take people away are close behind."]
+  raised: ['raised', 'They have nothing to say right now. What you recorded is kept.'],
+  dark: ['dark', "It's pitch black and you're locked in a cage. Don't let the man with the lamp hear you."],
+  jailer: ['hall', "He has nothing to say right now. What you recorded is kept."],
+  others: ['stream', "You're locked in a cage deep in the cave. A stranger with a little lamp is sneaking past, and heavy steps are coming the other way."]
 };
 // To record first, then what is settled, then old lines. The last two are only ever in the owner's file.
+let sentOpen = false;
+function sentPile(boxes) { const d = el('details', 'box'); d.id = 'sent'; d.open = sentOpen; d.addEventListener('toggle', () => { sentOpen = d.open; }); d.append(el('summary', '', 'Sent (' + boxes.length + ')'), ...boxes); return d; }
 function arrange(part, done) {
   const open = [], settled = [], old = [];
-  part.lines.forEach((l, i) => { const d = !l.old && done(l), box = part.box[i]; (l.old ? old : d ? settled : open).push(box); if (!l.old) { box.querySelector('.ask').hidden = d; box.classList.toggle('done', d); const top = box.firstChild; top.dataset.ask ??= top.textContent; top.textContent = d ? 'This one is done:' : top.dataset.ask; } });
-  const none = el('div', 'box'); none.append(el('p', 'words', 'Nothing left to record here.'), el('p', '', owner ? 'Every line of ' + part.title + ' is settled.' : 'We have everything we need for ' + part.title + '. Thank you, you were a big help!'));
-  $('lines').replaceChildren(...(open.length ? open : [none]), ...(settled.length ? [el('h2', '', 'Done'), ...settled] : []), ...old); $('howto').hidden = $('trick').hidden = !open.length;
+  part.lines.forEach((l, i) => { const d = !l.old && done(l), box = part.box[i]; (l.old ? old : d ? settled : open).push(box); if (!l.old) { box.querySelector('.ask').hidden = d; box.classList.toggle('done', d); const top = box.firstChild; top.dataset.ask ??= top.textContent; top.textContent = d ? 'Sent:' : top.dataset.ask; } });
+  const none = el('div', 'box'); none.append(el('p', 'words', !owner || part.lines.some(l => !l.old) ? 'Nothing left to record here.' : 'No lines here yet.'), el('p', '', owner && !part.lines.some(l => !l.old) ? 'Press "+ New line" to write the first one.' : owner ? 'Every line of ' + part.title + ' is sent to the game.' : 'We have everything we need for ' + part.title + '. Thank you, you were a big help!'));
+  $('lines').replaceChildren(...(open.length ? open : [none]), ...(settled.length ? [sentPile(settled)] : []), ...old); $('howto').hidden = $('trick').hidden = !open.length;
 }
-function show(part, tab) {
+let fromFile = null;
+const boxFor = (part, l) => line({ ...l, home: part.travels || part.id, fromFile: (...a) => fromFile(...a) });
+function cast(parts, more) {
+  $('cast').replaceChildren(...parts.map(p => { const b = el('button', '', p.title); b.dataset.id = p.id; b.setAttribute('aria-pressed', p.id === shown?.id); b.addEventListener('click', () => show(p)); return b; }));
+  if (more) { const b = el('button', '', '+ New tab'); b.id = 'newtab'; b.addEventListener('click', more); $('cast').append(b); } $('cast').hidden = parts.length < 2 && !more;
+}
+let shown = null;
+function show(part) {
+  shown = part;
   active?.stop(); player.pause();
   const [pic, where] = SETTINGS[part.id] || [part.picture || '', part.setting || ''], trick = TRICKS[part.id] || part.trick;
   $('who').textContent = part.title; $('where').textContent = where;
   $('trick').textContent = trick ? 'Before you start: ' + trick[0].toLowerCase() + trick.slice(1) : '';
   $('pic').hidden = !pic;
   if (pic) { $('pic').src = pic + '.jpg'; $('pic').alt = ''; }
+  if (owner) $('howto').textContent = 'Press Record, act it out, press Stop, then Save. When a take is right, press "Send to the game", and the line is off your page.';
   shareFor(part);
   // Built once and kept, so a take is still there after looking at another character.
-  part.box ??= part.lines.map(l => line({ ...l, home: part.travels || part.id }));
+  part.box ??= part.lines.map(l => boxFor(part, l));
   arrange(part, l => !!l.done);
-  for (const b of $('cast').children) b.setAttribute('aria-pressed', b === tab);
+  for (const b of $('cast').children) b.setAttribute('aria-pressed', b.dataset.id === part.id);
   takes?.show(part);
 }
 
@@ -299,12 +314,10 @@ $('rename').addEventListener('click', () => askName(showName));
     if (!file) { $('state').textContent = noLines; return; }
     got.parts = file.parts;
     await openShares(); if (owner) Object.assign(shares, file.shares);
-    for (const part of got.parts) { const b = el('button', '', part.title); b.addEventListener('click', () => show(part, b)); $('cast').append(b); }
-    $('cast').hidden = got.parts.length < 2;
-    show(got.parts[0], $('cast').firstChild);
+    cast(got.parts); show(got.parts[0]);
     $('state').hidden = true;
     if (owner) $('board').hidden = false; else if (credit) { $('board').hidden = false; showName(); } else askName(showName);
-    if (owner) { takes = (await import("./takes.js?v=7")).start({ code, api: API, el, bar: $("hear"), arrange, seen: file.seen || {}, parts: got.parts }); takes.show(got.parts.find(p => p.title === $("who").textContent)); }
+    if (owner) { ({ fromFile } = await import("./own.js?v=8")); takes = (await import("./takes.js?v=8")).start({ code, api: API, el, bar: $("hear"), arrange, seen: file.seen || {}, game: file.game || {}, parts: got.parts, hooks: { cast, show, line: boxFor, place: $("mine"), lines: $("lines") } }); takes.show(shown); }
   } catch { $('state').textContent = 'Could not open the board. Check your internet and load the page again.'; }
 })();
 </script>
