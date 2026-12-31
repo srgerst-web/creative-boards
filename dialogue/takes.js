@@ -1,7 +1,7 @@
 // The owner's side of the board: hear the recordings that came in, cleaned up, with the clearest one already picked.
 // Nothing here changes a recording. The raw file stays as it is in Drive; the cleaning happens while you listen.
-import { addVoice, SLIDERS, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=8';
-import { makeOwn } from './own.js?v=8';
+import { addVoice, SLIDERS, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=11';
+import { makeOwn } from './own.js?v=11';
 export const RATE = 48000, N = 1024, HOP = 256;
 const FRAME = 960;
 const db = v => 20 * Math.log10(v + 1e-9);
@@ -190,7 +190,9 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
   let takes = [], gone = [], all = [], picks = {}, open = false, how = 'cave', now = null, ctx = null, source = null, playing = null, running = 0, turn = 0;
   let lastPlay = null, ready = false;
   const waiting = [], heard = new Map(), get = q => fetch(api + '?code=' + encodeURIComponent(code) + q).then(r => r.json());
-  const stop = () => { turn++; try { source?.stop(); } catch {} source = null; if (playing) playing.textContent = 'Play'; playing = null; };
+  const stop = () => { turn++; try { source?.stop(); } catch {} source = null; if (playing) playing.textContent = playing.dataset.word || 'Play'; playing = null; };
+  // A recording that is not saved yet. It is heard exactly as it will be after saving: same voice, same cave, same sliders.
+  const trials = {}, takeOf = id => trials[id] || takes.find(t => t.id === id);
 
   // One mark in the owner's store. No words takes the mark away.
   const mark = async (key, words) => {
@@ -207,15 +209,25 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
   // A few at a time, so Google does not refuse.
   const queue = job => new Promise((yes, no) => { waiting.push(() => job().then(yes, no)); next(); });
   function next() { while (running < 4 && waiting.length) { running++; waiting.shift()().finally(() => { running--; next(); }); } }
+  const opened = async data => {
+    const b = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(data), x = new Float32Array(b.length);
+    for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < x.length; i++) x[i] += d[i] / b.numberOfChannels; }
+    return { raw: x, m: measure(x), hz: pitches(x), made: {} };
+  };
   const hear = id => {
     if (!heard.has(id)) heard.set(id, queue(async () => {
       const r = await get('&take=' + encodeURIComponent(id)); if (!r.ok) throw new Error('take');
-      const b = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(Uint8Array.from(atob(r.audio), c => c.charCodeAt(0)).buffer), x = new Float32Array(b.length);
-      for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < x.length; i++) x[i] += d[i] / b.numberOfChannels; }
-      return { raw: x, m: measure(x), hz: pitches(x), made: {} };
+      return opened(Uint8Array.from(atob(r.audio), c => c.charCodeAt(0)).buffer);
     }).catch(() => { heard.delete(id); return null; }));
     return heard.get(id);
   };
+
+  // who: the name it will be sent under. The same phone's earlier takes tell who that is on this page.
+  function trial(blob, line, who, button, say) {
+    const id = 'trial ' + line;
+    if (trials[id]?.blob !== blob) { const [, name, number] = /^(?:[a-z][a-z0-9]{0,7}--)?(.*\S) (\d{4,6})$/.exec(who) || [null, who, ''], same = all.filter(t => number && t.phone === number), was = same.find(t => t.name === name) || same[0]; trials[id] = { id, line, who: was ? was.who : who, blob }; heard.set(id, blob.arrayBuffer().then(opened).catch(() => { heard.delete(id); delete trials[id]; return null; })); }
+    button.dataset.word = 'Listen'; return play(id, button, say);
+  }
 
   async function play(id, button, say, as) {
     const same = playing === button; stop(); if (same) return;
@@ -226,7 +238,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
     if (!t) { stop(); say('Could not open that take. Try again.'); return; }
     let buf;
     if (how === 'raw') { buf = ctx.createBuffer(1, t.raw.length, RATE); buf.copyToChannel(t.raw, 0); }
-    else { const part = now, by = as?.by || await autoFor(part, id), base = as?.voice || voiceOf(part, personOf(part, takes.find(t => t.id === id)?.line)), v = { ...base, pitch: Math.max(0.78, Math.min(1.25, base.pitch * by)), size: base.size * by ** 0.4 }; if (mine !== turn) return; const key = how + ' ' + pack(v); if (t.made.key !== key) t.made = { key, buf: finish(t.raw, t.m, how, v, toneFor(part.id)) }; buf = await t.made.buf; }
+    else { const part = now, by = as?.by || await autoFor(part, id), base = as?.voice || voiceOf(part, personOf(part, takeOf(id)?.line)), v = { ...base, pitch: Math.max(0.78, Math.min(1.25, base.pitch * by)), size: base.size * by ** 0.4 }; if (mine !== turn) return; const key = how + ' ' + pack(v); if (t.made.key !== key) t.made = { key, buf: finish(t.raw, t.m, how, v, toneFor(part.id)) }; buf = await t.made.buf; }
     if (mine !== turn) return;
     source = ctx.createBufferSource(); source.buffer = buf; source.connect(ctx.destination);
     source.onended = () => { if (mine === turn) stop(); };
@@ -327,8 +339,9 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
   const personOf = (part, line) => part.people?.find(p => p.lines.includes(line)) || null, keyOf = (part, person) => 'voice ' + part.id + (person?.id ? '-' + person.id : '');
   const voiceOf = (part, person) => person && unpack(picks[keyOf(part, person)]) || unpack(picks['voice ' + part.id]) || startFor(part.id);
   const auto = el('p', 'dim');
-  const byWho = async (part, who) => (await Promise.all(takes.filter(t => t.who === who && part.lines.some(l => l.id === t.line)).map(t => hear(t.id)))).flatMap(t => t ? t.hz : []);
-  const autoFor = async (part, id) => autoPitch(part.id, await byWho(part, takes.find(t => t.id === id).who));
+  // Deleted takes still count here: throwing one away must not move the voice of the others.
+  const byWho = async (part, who) => (await Promise.all(all.filter(t => t.who === who && part.lines.some(l => l.id === t.line)).map(t => hear(t.id)))).flatMap(t => t ? t.hz : []);
+  const autoFor = async (part, id) => { const t = takeOf(id), own = trials[id] ? (await hear(id))?.hz || [] : []; return autoPitch(part.id, [...await byWho(part, t.who), ...own]); };
   async function tellAuto() {
     const part = now; auto.textContent = '';
     if (!TARGET[part.id]) { auto.textContent = part.id === 'helias' ? 'Helias keeps his own pitch. The third slider sets how much grit he gets.' : 'This is a crowd, so everybody keeps their own pitch.'; return; }
@@ -358,7 +371,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
     // Plays the last line again. If that was somebody else's, this person's own first recording instead.
     const again = () => {
       if (how === 'raw') modes[0].click(); let p = lastPlay;
-      if (person && !(p && person.lines.includes(takes.find(t => t.id === p[0])?.line))) { const id = person.lines.find(l => chosenOf[l]); p = id && [chosenOf[id]().id, person.plays[id], t => { said.textContent = t; }]; }
+      if (person && !(p && person.lines.includes(takeOf(p[0])?.line))) { const id = person.lines.find(l => chosenOf[l]); p = id && [chosenOf[id]().id, person.plays[id], t => { said.textContent = t; }]; }
       if (p) { stop(); play(...p); }
     };
     const under = el('div', 'row'); under.append(back); return [...rows, under, said];
@@ -425,5 +438,5 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
     bin(); own.removed(); if (now.people) sliders();
   }
   fresh.addEventListener('click', load); load();
-  return { show(part) { now = part; lastPlay = null; own.show(part); sliders(); draw(); }, stop, load, own };
+  return { show(part) { now = part; lastPlay = null; own.show(part); sliders(); draw(); }, stop, load, trial, ready: () => ready, own };
 }
