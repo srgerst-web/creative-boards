@@ -1,10 +1,12 @@
 // Small changes to a real voice: pitch, size of the throat, roughness, something dead underneath, distance.
-import { fft, N, HOP, HANN, RATE } from './takes.js?v=12';
+import { fft, N, HOP, HANN, RATE } from './takes.js?v=13';
 
 // Where each character starts. Pitch is on top of the automatic pitch below. First numbers from Tools/voices/README.md.
 export const SLIDERS = [
   ['pitch', 'Deeper', 'Higher', 0.82, 1.18, 1], ['size', 'Bigger', 'Smaller', 0.82, 1.18, 1],
   ['rough', 'Smooth', 'Rough', 0, 1, 0], ['haunt', 'Alive', 'Haunted', 0, 1, 0], ['far', 'Close', 'Far away', 0, 1, 0]];
+// The fifth number, far, is only kept because it is stored like that. Since 1 Jan 2027 it counts nowhere and has no slider: how far away somebody is is made in the game, by Systems, or the distance would be in twice.
+export const SHOWN = SLIDERS.filter(s => s[0] !== 'far');
 const START = {
   helias: [1, 1, 0.5, 0, 0], keeper: [1, 0.95, 0.2, 0, 0.1], guards: [1, 1, 0.4, 0, 0.25], far: [1, 1, 0, 0, 0.8],
   raised: [0.92, 0.92, 0.4, 0.6, 0.15], dark: [1, 1.02, 0, 0, 0.4], jailer: [1, 0.88, 0.3, 0.15, 0], others: [1, 1, 0, 0, 0.15] };

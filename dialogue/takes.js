@@ -1,7 +1,7 @@
 // The owner's side of the board: hear the recordings that came in, cleaned up, with the clearest one already picked.
 // Nothing here changes a recording. The raw file stays as it is in Drive; the cleaning happens while you listen.
-import { addVoice, SLIDERS, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=12';
-import { makeOwn } from './own.js?v=12';
+import { addVoice, SHOWN, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=13';
+import { makeOwn } from './own.js?v=13';
 export const RATE = 48000, N = 1024, HOP = 256;
 const FRAME = 960;
 const db = v => 20 * Math.log10(v + 1e-9);
@@ -100,49 +100,25 @@ function level(x, target) {
   limit([y]); return y;
 }
 
-// A big stone room: a few clear bounces off the near rock, then a tail that thickens, and loses its highs before its lows.
-let cave = null;
-function caveEcho(ctx) {
-  const long = 105600;
-  if (!cave) {
-    let seed = 7; const dice = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    cave = [0, 1].map(() => {
-      const d = new Float32Array(long); let a = 0, b = 0, soft = 0, slow = 0, all = 0;
-      for (let i = 0; i < long; i++) {
-        const t = i / RATE, r = dice() * 2 - 1; a += 0.33 * (r - a); b += 0.06 * (a - b);
-        d[i] = t < 0.02 ? 0 : Math.min(1, (t - 0.02) / 0.07) * (2.2 * b * Math.exp(-t * 3.6) + (a - b) * Math.exp(-t * 5.2) + 0.25 * (r - a) * Math.exp(-t * 12));
-      }
-      for (let n = 0; n < 12; n++) { const t = 0.011 + 0.085 * ((n + dice()) / 12) ** 1.4, at = Math.round(t * RATE), s = (dice() < 0.5 ? -1 : 1) * 0.05 / (t + 0.012); for (let i = 0; i < 40; i++) d[at + i] += s * (1 - Math.cos(2 * Math.PI * i / 40)) / 6; }
-      for (let i = 0; i < long; i++) { slow += 0.022 * (d[i] - slow); soft += 0.6 * (d[i] - slow - soft); d[i] = soft; all += soft * soft; }
-      return d.map(v => v / Math.sqrt(all));
-    });
-  }
-  const b = ctx.createBuffer(2, long, RATE); cave.forEach((d, c) => b.copyToChannel(d, c)); return b;
-}
-
-// how: 'clean' or 'cave'. tone belongs to the character: chest, middle, bite, air, breath. A sixth number means the film finish.
-export async function finish(raw, m, how, v = { pitch: 1, size: 1, rough: 0, haunt: 0, far: 0 }, tone = [0, 0, 0, 0, 0]) {
+// The clean, changed, dry voice: exactly what the game gets. Distance, echo and mix are made there, by Systems. tone belongs to the character: chest, middle, bite, air, breath. A sixth number means the film finish.
+export async function finish(raw, m, v = { pitch: 1, size: 1, rough: 0, haunt: 0, far: 0 }, tone = [0, 0, 0, 0, 0]) {
   const from = Math.max(0, m.from - 0.06 * RATE), to = Math.min(raw.length, m.to + 0.12 * RATE);
   const own = tone[5], clean = level(denoise(raw, m.gap).slice(from, to), -20), x = level(own ? film(change(clean, { ...v, rough: 0 }), v.rough) : change(clean, v, tone[4]), -20), fadeIn = 0.01 * RATE, fadeOut = Math.min(0.08 * RATE, x.length);
   for (let i = 0; i < fadeIn && i < x.length; i++) x[i] *= i / fadeIn;
   for (let i = 0; i < fadeOut; i++) x[x.length - 1 - i] *= i / fadeOut;
-  const ctx = new OfflineAudioContext(how === 'cave' ? 2 : 1, x.length + (how === 'cave' ? 105600 : 0), RATE);
+  const ctx = new OfflineAudioContext(1, x.length, RATE);
   const buf = ctx.createBuffer(1, x.length, RATE); buf.copyToChannel(x, 0);
   const src = ctx.createBufferSource(); src.buffer = buf;
   const filter = (type, f, gain = 0, q = 0.7) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.gain.value = gain; n.Q.value = q; return n; };
   const press = ctx.createDynamicsCompressor(); press.threshold.value = -22; press.ratio.value = 2.5; press.attack.value = 0.005; press.release.value = 0.15;
   if (own) { press.threshold.value = -30; press.attack.value = 0.012; press.release.value = 0.25; }
   let end = src;
-  for (const n of [filter('highpass', 75 + 170 * v.far), filter('peaking', 280, own ? 0 : -2), filter('lowshelf', 220, tone[0]), filter('peaking', 750, tone[1]), filter('peaking', 3000, (own ? 0 : 1.5) + tone[2] - 2 * v.far), filter('highshelf', 6000, tone[3] - 5 * v.far), press, filter('lowpass', 18000 * (0.17 ** v.far))]) end = end.connect(n);
-  // Far away is mostly this: less of the voice itself, more of the room.
-  const near = ctx.createGain(); near.gain.value = how === 'cave' ? 1 - 0.65 * v.far : 1; end.connect(near).connect(ctx.destination);
-  if (how === 'cave') { const room = ctx.createConvolver(); room.normalize = false; room.buffer = caveEcho(ctx); const wet = ctx.createGain(); wet.gain.value = 0.14 + 0.42 * v.far; end.connect(room).connect(wet).connect(ctx.destination); }
+  for (const n of [filter('highpass', 75), filter('peaking', 280, own ? 0 : -2), filter('lowshelf', 220, tone[0]), filter('peaking', 750, tone[1]), filter('peaking', 3000, (own ? 0 : 1.5) + tone[2]), filter('highshelf', 6000, tone[3]), press, filter('lowpass', 18000)]) end = end.connect(n);
+  end.connect(ctx.destination);
   src.start();
-  const done = await ctx.startRendering(), parts = Array.from({ length: done.numberOfChannels }, (_, c) => done.getChannelData(c));
-  // Every line ends up equally loud. Only distance makes it quieter, always by the same amount.
-  const gain = 10 ** ((-20 - 5 * v.far - loudness(parts[0].subarray(0, x.length))) / 20);
-  for (const d of parts) for (let i = 0; i < d.length; i++) d[i] *= gain;
-  limit(parts); return done;
+  // Every line ends up equally loud.
+  const done = await ctx.startRendering(), d = done.getChannelData(0), gain = 10 ** ((-20 - loudness(d)) / 20); for (let i = 0; i < d.length; i++) d[i] *= gain;
+  limit([d]); return done;
 }
 
 // A file carries "Name 123456": the name for the credits and the number of that phone. Older ones carry only "voice 1234".
@@ -181,7 +157,7 @@ export function readNote(picks, id) {
 }
 
 // The three ways to hear a recording. Beside every play button stands which one it is.
-const WAYS = { cave: 'In the cave', clean: 'Clean', raw: 'As recorded' };
+const WAYS = { clean: 'Changed', raw: 'As recorded' };
 export function start({ code, api, el, bar, arrange, seen, game, parts, hooks }) {
   for (const p of parts) if (p.voice) addVoice(p.id, p.voice);
   // Settled or not: the file says so, unless the owner pressed the button after the file was made. A press is kept beside the picks as "done <line>" = "yes <time>" or "no <time>".
@@ -189,11 +165,11 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
   const pressed = l => { const m = picks['done ' + l.id]; return m && (l.own || m !== seen[l.id]) ? m.startsWith('yes') : null; }, isDone = l => pressed(l) ?? !!l.done;
   // "send <line>" = "<take> <time> <voice setting> <pitch we set by itself>": what went to the game, as it sounded then. The file's "game" says which of these times are in the game already.
   const sentOf = l => { const m = /^(\S+) (\d+) ((?:-?[\d.]+ ){4}-?[\d.]+) ([\d.]+)$/.exec(picks['send ' + l.id] || ''); return m && isDone(l) ? { take: m[1], at: m[2], voice: unpack(m[3]), by: Number(m[4]) } : null; }, pending = {};
-  let takes = [], gone = [], all = [], picks = {}, open = false, how = 'cave', now = null, ctx = null, source = null, playing = null, running = 0, turn = 0;
+  let takes = [], gone = [], all = [], picks = {}, open = false, how = 'clean', now = null, ctx = null, source = null, playing = null, running = 0, turn = 0;
   let lastPlay = null, ready = false;
   const waiting = [], heard = new Map(), get = q => fetch(api + '?code=' + encodeURIComponent(code) + q).then(r => r.json());
   const stop = () => { turn++; try { source?.stop(); } catch {} source = null; if (playing) playing.textContent = playing.dataset.word || 'Play'; playing = null; };
-  // A recording that is not saved yet. It is heard exactly as it will be after saving: same voice, same cave, same sliders.
+  // A recording that is not saved yet. It is heard exactly as it will be after saving: same voice, same sliders.
   const trials = {}, takeOf = id => trials[id] || takes.find(t => t.id === id);
 
   // One mark in the owner's store. No words takes the mark away.
@@ -241,7 +217,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
     if (!t) { stop(); say('Could not open that take. Try again.'); return; }
     let buf;
     if (how === 'raw') { buf = ctx.createBuffer(1, t.raw.length, RATE); buf.copyToChannel(t.raw, 0); }
-    else { const part = now, by = as?.by || await autoFor(part, id), base = as?.voice || voiceOf(part, personOf(part, takeOf(id)?.line)), v = { ...base, pitch: Math.max(0.78, Math.min(1.25, base.pitch * by)), size: base.size * by ** 0.4 }; if (mine !== turn) return; const key = how + ' ' + pack(v); if (t.made.key !== key) t.made = { key, buf: finish(t.raw, t.m, how, v, toneFor(part.id)) }; buf = await t.made.buf; }
+    else { const part = now, by = as?.by || await autoFor(part, id), base = as?.voice || voiceOf(part, personOf(part, takeOf(id)?.line)), v = { ...base, pitch: Math.max(0.78, Math.min(1.25, base.pitch * by)), size: base.size * by ** 0.4 }; if (mine !== turn) return; const key = how + ' ' + pack(v); if (t.made.key !== key) t.made = { key, buf: finish(t.raw, t.m, v, toneFor(part.id)) }; buf = await t.made.buf; }
     if (mine !== turn) return;
     source = ctx.createBufferSource(); source.buffer = buf; source.connect(ctx.destination);
     source.onended = () => { if (mine === turn) stop(); };
@@ -365,7 +341,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
         catch { said.textContent = 'Could not save. Move a slider to try again.'; }
       }, 600);
     };
-    const rows = SLIDERS.map(([name, low, high, min, max]) => {
+    const rows = SHOWN.map(([name, low, high, min, max]) => {
       const l = el('label', 'slide'), i = inputs[name] = el('input'); i.type = 'range'; i.min = min; i.max = max; i.step = 0.01; i.value = v[name];
       i.setAttribute('aria-label', low + ' to ' + high + (person ? ', ' + person.title : ''));
       i.addEventListener('change', () => { v[name] = Number(i.value); keep(pack(v)); again(); });

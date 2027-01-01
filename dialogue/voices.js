@@ -1,8 +1,8 @@
 // The voices page, side "Lines": characters on top, one line at a time, its takes, the character's own sliders. Frozen like the Sounds board: a new wish fits in or goes elsewhere.
 // Nothing here changes a recording, and every mark is the one the old page knows: "<line>" = the picked take, "send <line>", "done <line>", "del <take>", "voice <character>". Both pages can be used side by side.
-import { RATE, measure, denoise, loudness, limit, finish, nameTakes, readIds, readNote } from './takes.js?v=12';
-import { addVoice, SLIDERS, startFor, toneFor, pack, unpack, pitches, autoPitch } from './voice.js?v=12';
-import { readOwn } from './own.js?v=12';
+import { RATE, measure, denoise, loudness, limit, finish, nameTakes, readIds, readNote } from './takes.js?v=13';
+import { addVoice, SHOWN, startFor, toneFor, pack, unpack, pitches, autoPitch } from './voice.js?v=13';
+import { readOwn } from './own.js?v=13';
 import { keepSafe, letGo, unsaved } from './keepsafe.js?v=13';
 const $ = id => document.getElementById(id), make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }, button = (cls, text, f) => { const b = make('button', cls, text); b.type = 'button'; b.onclick = f; return b; };
 // Where a character is when he speaks: one still from the game each, place/<character>.jpg. Nobody else has one.
@@ -24,7 +24,7 @@ export async function start(P) {
   if (!got.ok) { if (P.login) (await import('./login.js?v=2')).forget(); state('This link does not work. Ask for a new one.'); return; } if (!file) { state(noLines); return; }
   P.accept(got); const owner = got.owner && P.via() === P.code(), base = file.parts, seen = file.seen || {}, game = file.game || {}; for (const p of base) if (p.voice) addVoice(p.id, p.voice);
 
-  let parts = base, part = base[0], at = {}, all = [], picks = {}, how = 'cave', ready = !owner; const mineNow = {}; // mineNow: takes made on this page and not yet in the store, by line
+  let parts = base, part = base[0], at = {}, all = [], picks = {}, how = 'changed', ready = !owner; const mineNow = {}; // mineNow: takes made on this page and not yet in the store, by line
   const get = q => fetch(P.api + '?code=' + encodeURIComponent(P.code()) + q).then(r => r.json()), post = async o => { const r = await fetch(P.api, { method: 'POST', body: JSON.stringify(o) }).then(r => r.json()); if (!r.ok) throw new Error(r.error || 'store'); return r; };
   const put = (k, v) => { if (v) picks[k] = v; else delete picks[k]; }, mark = async (k, v) => { await post({ code: P.code(), action: 'pick', line: k, take: v }); put(k, v); };
   // Several marks that belong together: shown at once, and all taken back if one is not saved.
@@ -38,7 +38,7 @@ export async function start(P) {
   // The owner's own tabs and lines, only to read and record. They are written on the old page.
   function ownLines() { const o = readOwn(picks), live = id => o.lines.filter(l => l.tab === id && !l.off); parts = [...base.map(p => ({ ...p, lines: [...p.lines, ...live(p.id)] })), ...o.tabs.filter(t => !t.off).map(t => ({ id: t.id, title: t.title, own: true, travels: 'others', lines: live(t.id) }))]; for (const p of parts) { const more = o.people[p.id]; if (more) p.people = [...(p.people || []), ...more.map(w => ({ ...w, lines: [] }))].map(w => ({ ...w, lines: [...w.lines, ...p.lines.filter(l => l.own && l.person === w.id).map(l => l.id)] })).filter(w => w.lines.length); } part = parts.find(p => p.id === part.id) || parts[0]; }
 
-  // Hearing. "Clean": the take as it was spoken, only hum and noise out. "In game": with the character's sliders and the cave.
+  // Hearing, always clean and dry. "My voice": the take as it was spoken, only hum and noise out. "Changed": with the character's sliders, and that is what the game gets. Distance and echo are made in the game.
   const heard = new Map(); let ctx = null, source = null, playing = null, last = null, turn = 0;
   const open = async data => { const b = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(data), x = new Float32Array(b.length); for (let c = 0; c < b.numberOfChannels; c++) b.getChannelData(c).forEach((v, i) => { x[i] += v / b.numberOfChannels; }); return { raw: x, m: measure(x), hz: pitches(x), made: {} }; };
   const hear = t => { if (!heard.has(t.id)) heard.set(t.id, (t.blob ? t.blob.arrayBuffer() : get('&take=' + encodeURIComponent(t.id)).then(r => { if (!r.ok) throw 0; return Uint8Array.from(atob(r.audio), c => c.charCodeAt(0)).buffer; })).then(open).catch(() => { heard.delete(t.id); return null; })); return heard.get(t.id); };
@@ -47,19 +47,30 @@ export async function start(P) {
   async function play(t, again) {
     const same = playing === t.id; stop(); if (same && !again) return; ctx ??= new AudioContext(); ctx.resume(); const mine = turn, l = line(), p = part; playing = t.id; last = t; paintPlay();
     const h = await hear(t); if (mine !== turn) return; if (!h) { stop(); said('That take does not open. Try again.'); return; }
-    let buf; if (!owner || how === 'clean') buf = await (h.clean ??= clean(h)); else {
-      const same = await Promise.all(all.filter(x => x.who === t.who && p.lines.some(l => l.id === x.line)).map(hear)), by = autoPitch(p.id, [...same.flatMap(h => h ? h.hz : []), ...(t.blob ? h.hz : [])]), v0 = voiceOf(l), v = { ...v0, pitch: Math.max(0.78, Math.min(1.25, v0.pitch * by)), size: v0.size * by ** 0.4 }, key = pack(v); if (h.made.key !== key) h.made = { key, buf: finish(h.raw, h.m, 'cave', v, toneFor(p.id)) }; buf = await h.made.buf; }
+    let buf; if (!owner || how === 'mine') buf = await (h.clean ??= clean(h)); else {
+      const same = await Promise.all(all.filter(x => x.who === t.who && p.lines.some(l => l.id === x.line)).map(hear)), by = autoPitch(p.id, [...same.flatMap(h => h ? h.hz : []), ...(t.blob ? h.hz : [])]), v0 = voiceOf(l), v = { ...v0, pitch: Math.max(0.78, Math.min(1.25, v0.pitch * by)), size: v0.size * by ** 0.4 }, key = pack(v); if (h.made.key !== key) h.made = { key, buf: finish(h.raw, h.m, v, toneFor(p.id)) }; buf = await h.made.buf; }
     if (mine !== turn) return; source = ctx.createBufferSource(); source.buffer = buf; source.connect(ctx.destination); source.onended = () => { if (mine === turn) stop(); }; source.start();
   }
 
   // Recording. The owner's take is saved the moment it stops; a friend listens first and then sends it.
-  let rec = null, starting = false, words = ''; const said = t => { words = t; const e = document.querySelector('.say'); if (e) e.textContent = t; };
+  let rec = null, starting = false, words = ''; const said = t => { words = t; const e = document.querySelector('#place .say'); if (e) e.textContent = t; };
+  // The bar above Record: how loud the microphone is right now, from its opening until Stop. A still bar means nothing is heard, a red end means too loud. It only listens to the same stream; nothing of it is kept.
+  // If the browser does not let it listen, there is no bar at all: a bar that stands still for another reason would be a lie.
+  function meter(stream) {
+    let c, on = true, high = 0, red = 0, was = 0; const ears = [], wave = new Float32Array(4096), bar = () => document.querySelector('.meter');
+    try { c = new AudioContext(); const s = c.createMediaStreamSource(stream), both = c.createChannelSplitter(2); s.connect(both); for (const i of [0, 1]) { const a = c.createAnalyser(); a.fftSize = 4096; both.connect(a, i); ears.push(a); } c.resume().catch(() => {}); } catch { c?.close(); return () => {}; }
+    const step = now => { if (!on) return; requestAnimationFrame(step); const b = bar(); if (!b || c.state !== 'running') return; let top = 0; for (const a of ears) { a.getFloatTimeDomainData(wave); for (const v of wave) top = Math.max(top, Math.abs(v)); }
+      // From -60 dB (empty) to 0 dB (full). It jumps up at once and falls back slowly.
+      const to = Math.max(0, Math.min(1, 1 + 20 * Math.log10(top + 1e-9) / 60)); high = Math.max(to, high - (now - was) / 1000 * 1.6); was = now; if (top > 0.89) red = now + 700; b.classList.add('on'); b.classList.toggle('loud', now < red); b.firstChild.style.transform = 'scaleX(' + high.toFixed(3) + ')'; };
+    requestAnimationFrame(step); return () => { on = false; c.close(); bar()?.classList.remove('on', 'loud'); };
+  }
+  const meterBar = () => { const b = make('div', 'meter'); b.setAttribute('aria-hidden', 'true'); b.append(make('i')); return b; };
   async function record() {
     if (rec) { rec.end(); return; } if (starting) return; starting = true; stop(); said('Wait...'); let mic; const l = line(), home = part;
     try { mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: !owner } }); } catch (e) { starting = false; said(e.name === 'NotFoundError' ? 'No microphone found.' : 'The microphone is blocked. Allow it for this page, or open the link in Safari or Chrome.'); return; }
-    const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t)), r = new MediaRecorder(mic, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 128000 }), bits = [], began = Date.now(); let ending = false;
+    const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t)), r = new MediaRecorder(mic, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 128000 }), bits = [], began = Date.now(), unmeter = meter(mic); let ending = false;
     r.ondataavailable = e => e.data.size && bits.push(e.data); const clock = setInterval(() => { const s = (Date.now() - began) / 1000; if (rec?.on && !ending) said('Speak now. ' + s.toFixed(0) + ' seconds'); if (s > (l.own ? OWNLIMIT : LIMIT)) rec?.end(); }, 250);
-    r.onstop = () => { clearInterval(clock); mic.getTracks().forEach(t => { t.onended = null; t.stop(); }); rec = null; const t = { id: 'new ' + Date.now(), line: l.id, blob: new Blob(bits, { type: r.mimeType }), who: '', home: home.travels || home.id, own: l.own, state: '' }; const why = lost ? 'The microphone went away. What you said before that is kept. ' : ''; if (!t.blob.size) { draw(); said(why || 'Nothing was recorded. Try again.'); return; } (mineNow[l.id] ??= []).push(t); keepSafe(t.id, { ...t, link: P.code().split('-')[0] });
+    r.onstop = () => { clearInterval(clock); unmeter(); mic.getTracks().forEach(t => { t.onended = null; t.stop(); }); rec = null; const t = { id: 'new ' + Date.now(), line: l.id, blob: new Blob(bits, { type: r.mimeType }), who: '', home: home.travels || home.id, own: l.own, state: '' }; const why = lost ? 'The microphone went away. What you said before that is kept. ' : ''; if (!t.blob.size) { draw(); said(why || 'Nothing was recorded. Try again.'); return; } (mineNow[l.id] ??= []).push(t); keepSafe(t.id, { ...t, link: P.code().split('-')[0] });
       hear(t).then(h => { let top = 0; if (h) for (const v of h.raw) top = Math.max(top, Math.abs(v)); const bad = !h ? 'This recording does not open. Record it once more.' : top < 0.005 ? 'It is silent. Is the right microphone on?' : ''; if (why || bad) said(why + bad); }); said(owner ? '' : 'Listen to it, then press "Send this one".'); if (owner) save(t); else draw(); };
     let lost = false; r.onerror = () => { lost = true; if (r.state !== 'inactive') r.stop(); }; mic.getAudioTracks()[0].onended = () => { lost = true; if (r.state !== 'inactive') r.stop(); };
     // The first moment after a microphone opens is often lost, and people start and stop right on their words. So keep a little on both sides.
@@ -92,10 +103,10 @@ export async function start(P) {
   const saving = {}; function sliders(l) {
     const key = keyOf(l), v = voiceOf(l), box = make('section', 'card'), who = personOf(l), name = who?.title || part.title, tell = make('p', '', ''), back = button('', 'Back to how it was', () => { set(before[key]); draw(); again(); }); if (!(key in before)) before[key] = picks[key] || '';
     const set = w => { put(key, w); back.disabled = (picks[key] || '') === before[key]; clearTimeout(saving[key]); tell.textContent = 'Saving...'; saving[key] = setTimeout(async () => { try { await mark(key, w); tell.textContent = 'Saved.'; alarm(''); } catch { put(key, w); tell.textContent = ''; alarm('The sliders were not saved. Check your internet and move one again.'); } }, 600); };
-    const again = () => { how = 'cave'; paintHow(); const t = last && last.line === l.id && playing ? last : keptOf(l) || (last?.line === l.id ? last : takesOf(l)[0]); if (t) play(t, true); }; back.disabled = (picks[key] || '') === before[key];
-    box.append(make('h2', '', 'The voice of ' + name), ...SLIDERS.map(([id, low, high, min, max]) => { const r = make('label', 'slide'), i = make('input'); i.type = 'range'; i.min = min; i.max = max; i.step = 0.01; i.value = v[id]; i.setAttribute('aria-label', low + ' to ' + high); i.onchange = () => { v[id] = Number(i.value); set(pack(v)); again(); }; r.append(make('span', '', low), i, make('span', '', high)); return r; })); const u = make('div', 'under'); u.append(back, tell); box.append(u); return box;
+    const again = () => { how = 'changed'; paintHow(); const t = last && last.line === l.id && playing ? last : keptOf(l) || (last?.line === l.id ? last : takesOf(l)[0]); if (t) play(t, true); }; back.disabled = (picks[key] || '') === before[key];
+    box.append(make('h2', '', 'The voice of ' + name), ...SHOWN.map(([id, low, high, min, max]) => { const r = make('label', 'slide'), i = make('input'); i.type = 'range'; i.min = min; i.max = max; i.step = 0.01; i.value = v[id]; i.setAttribute('aria-label', low + ' to ' + high); i.onchange = () => { v[id] = Number(i.value); set(pack(v)); again(); }; r.append(make('span', '', low), i, make('span', '', high)); return r; })); const u = make('div', 'under'); u.append(back, tell); box.append(u); return box;
   }
-  const WAYS = [['clean', 'Clean'], ['cave', 'In game']], paintHow = () => document.querySelectorAll('.hear button').forEach(b => b.setAttribute('aria-pressed', b.dataset.how === how));
+  const WAYS = [['mine', 'My voice'], ['changed', 'Changed']], paintHow = () => document.querySelectorAll('.hear button').forEach(b => b.setAttribute('aria-pressed', b.dataset.how === how));
   const goTo = i => { rec?.end(); stop(); last = null; words = ''; lastGone = null; at[part.id] = i; draw(); scrollTo(0, 0); };
 
   function draw() {
@@ -103,7 +114,7 @@ export async function start(P) {
     const ls = lines(part), i = at[part.id] || 0, l = ls[i], card = make('section', 'card'); if (!l) { $('place').replaceChildren(make('p', 'words', 'Nothing to record here.')); return; }
     const act = /^\([^()]+\)[.!]?$/.test(l.words.trim()), doing = l.words.trim().replace(/^\(|\)[.!]?$/g, ''), top = make('div', 'top'), note = owner ? readNote(picks, l.id) : null, hint = l.how || P.TRICKS[part.id] || part.trick || ''; top.append(make('span', '', owner || parts.length > 1 ? personOf(l)?.title || l.says || part.title : part.title), make('span', '', 'Line ' + (i + 1) + ' of ' + ls.length));
     card.append(top, make('p', 'words', act ? doing[0].toUpperCase() + doing.slice(1) : '\u201c' + l.words.trim().replace(/^["\u201c]|["\u201d]$/g, '') + '\u201d')); if (hint) card.append(make('p', 'how', hint)); const n = note && note.at > (l.noteAt || 0) ? note.words : l.note; if (n) card.append(make('p', 'note', n));
-    const go = make('div', 'go'), r = button('rec', 'Record', record), b = button('', 'Back', () => goTo(i - 1)), x = button('', 'Next line', () => goTo(i + 1)); b.disabled = !i; x.disabled = i === ls.length - 1; go.append(r, b, x); const s = make('p', 'say', words); s.setAttribute('role', 'status'); card.append(go, s);
+    const go = make('div', 'go'), r = button('rec', 'Record', record), b = button('', 'Back', () => goTo(i - 1)), x = button('', 'Next line', () => goTo(i + 1)); b.disabled = !i; x.disabled = i === ls.length - 1; go.append(r, b, x); const s = make('p', 'say', words); s.setAttribute('role', 'status'); card.append(meterBar(), go, s);
     const list = [...(owner ? takesOf(l) : []), ...(mineNow[l.id] || [])], out = [card];
     if (PLACES[part.id]) out.unshift(stills[part.id] ??= still(PLACES[part.id]));
     if (list.length || lastGone) { const c = make('section', 'card'); if (owner && list.length) { const h = make('div', 'hear'); h.setAttribute('role', 'group'); h.setAttribute('aria-label', 'How you hear it'); h.append(make('span', '', 'You hear it:'), ...WAYS.map(([id, t]) => { const b = button('', t, () => { how = id; paintHow(); if (playing && last) play(last, true); }); b.dataset.how = id; return b; })); c.append(h); } c.append(...list.map(t => takeRow(l, t)));
