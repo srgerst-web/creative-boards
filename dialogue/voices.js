@@ -5,6 +5,13 @@ import { addVoice, SLIDERS, startFor, toneFor, pack, unpack, pitches, autoPitch 
 import { readOwn } from './own.js?v=12';
 import { keepSafe, letGo, unsaved } from './keepsafe.js?v=13';
 const $ = id => document.getElementById(id), make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }, button = (cls, text, f) => { const b = make('button', cls, text); b.type = 'button'; b.onclick = f; return b; };
+// Where a character is when he speaks: one still from the game each, place/<character>.jpg. Nobody else has one.
+const PLACES = { helias: 'helias', keeper: 'keeper', prisoner: 'prisoner', far: 'far', dark: 'far', executioner: 'executioner' };
+const stills = {}, still = f => { const im = make('img', 'place'); im.alt = ''; im.width = 1280; im.height = 427; im.onerror = () => { im.hidden = true; im.dataset.gone = 1; }; im.src = 'place/' + f + '.jpg?v=1'; return im; };
+// Record stays on the screen: under a long line the picture gets lower, and is left out when there is no room at all.
+const fit = im => { const rec = document.querySelector('.rec'); if (!im || !rec || im.dataset.gone) return;
+  im.hidden = false; im.style.height = ''; const over = rec.getBoundingClientRect().bottom + scrollY + 10 - innerHeight; if (over <= 0) return;
+  const h = im.offsetHeight - over; if (h < 56) im.hidden = true; else im.style.height = h + 'px'; };
 const LIMIT = 20, OWNLIMIT = 60, toBase64 = blob => new Promise((yes, no) => { const r = new FileReader(); r.onload = () => yes(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
 
 export async function start(P) {
@@ -98,9 +105,10 @@ export async function start(P) {
     card.append(top, make('p', 'words', act ? doing[0].toUpperCase() + doing.slice(1) : '\u201c' + l.words.trim().replace(/^["\u201c]|["\u201d]$/g, '') + '\u201d')); if (hint) card.append(make('p', 'how', hint)); const n = note && note.at > (l.noteAt || 0) ? note.words : l.note; if (n) card.append(make('p', 'note', n));
     const go = make('div', 'go'), r = button('rec', 'Record', record), b = button('', 'Back', () => goTo(i - 1)), x = button('', 'Next line', () => goTo(i + 1)); b.disabled = !i; x.disabled = i === ls.length - 1; go.append(r, b, x); const s = make('p', 'say', words); s.setAttribute('role', 'status'); card.append(go, s);
     const list = [...(owner ? takesOf(l) : []), ...(mineNow[l.id] || [])], out = [card];
+    if (PLACES[part.id]) out.unshift(stills[part.id] ??= still(PLACES[part.id]));
     if (list.length || lastGone) { const c = make('section', 'card'); if (owner && list.length) { const h = make('div', 'hear'); h.setAttribute('role', 'group'); h.setAttribute('aria-label', 'How you hear it'); h.append(make('span', '', 'You hear it:'), ...WAYS.map(([id, t]) => { const b = button('', t, () => { how = id; paintHow(); if (playing && last) play(last, true); }); b.dataset.how = id; return b; })); c.append(h); } c.append(...list.map(t => takeRow(l, t)));
       if (lastGone) { const u = make('div', 'under'), g = lastGone; u.append(make('span', '', g.label + ' is deleted.'), button('del', 'Bring it back', () => { lastGone = null; marks({ [delKey(g.id)]: '' }); })); c.append(u); } out.push(c); }
-    if (owner && ready) out.push(sliders(l)); $('place').replaceChildren(...out); paintHow(); paintPlay(); paintRec();
+    if (owner && ready) out.push(sliders(l)); $('place').replaceChildren(...out); paintHow(); paintPlay(); paintRec(); fit(stills[part.id]);
   }
   async function load() { try { const r = await get('&takes=1'); if (!r.ok) throw 0; all = nameTakes(readIds(r.takes)); picks = r.picks; const n = {}; for (const t of all) { const k = t.line + ' ' + t.who; n[k] = (n[k] || 0) + 1; t.label = t.who + ', take ' + n[k]; } ready = true; ownLines(); alarm(''); } catch { alarm('Could not get the recordings. Check your internet and load the page again.'); } }
 
