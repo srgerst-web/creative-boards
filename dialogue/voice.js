@@ -1,25 +1,20 @@
 // Small changes to a real voice: pitch, size of the throat, roughness, something dead underneath, distance.
-import { fft, N, HOP, HANN, RATE } from './takes.js?v=13';
+import { fft, N, HOP, HANN, RATE } from './takes.js?v=16';
 
-// Where each character starts. Pitch is on top of the automatic pitch below. First numbers from Tools/voices/README.md.
+// The creative director, 1 Jan 2027: "theres only my voice and i change it, thats it". So nothing here changes a voice unseen: no pitch by itself, no tone or start of a character. Tone belongs to Systems, in the game.
+// Each slider: name, its two ends, lowest, highest, and where it does nothing. Everybody starts there. The far ends may sound like a monster: "the deep end can sound like a monster, just dont do it for me".
 export const SLIDERS = [
   ['pitch', 'Deeper', 'Higher', 0.82, 1.18, 1], ['size', 'Bigger', 'Smaller', 0.82, 1.18, 1],
   ['rough', 'Smooth', 'Rough', 0, 1, 0], ['haunt', 'Alive', 'Haunted', 0, 1, 0], ['far', 'Close', 'Far away', 0, 1, 0]];
 // The fifth number, far, is only kept because it is stored like that. Since 1 Jan 2027 it counts nowhere and has no slider: how far away somebody is is made in the game, by Systems, or the distance would be in twice.
 export const SHOWN = SLIDERS.filter(s => s[0] !== 'far');
-const START = {
-  helias: [1, 1, 0.5, 0, 0], keeper: [1, 0.95, 0.2, 0, 0.1], guards: [1, 1, 0.4, 0, 0.25], far: [1, 1, 0, 0, 0.8],
-  raised: [0.92, 0.92, 0.4, 0.6, 0.15], dark: [1, 1.02, 0, 0, 0.4], jailer: [1, 0.88, 0.3, 0.15, 0], others: [1, 1, 0, 0, 0.15] };
-// The tone that belongs to a character, whatever the sliders say. In dB: chest, middle, bite, air. Then breath, 0 to 1.
-// Helias stays the man who speaks him. The last 1 gives him the film finish instead: chest, near quiet words, soft s, a little grit.
-const TONE = {
-  helias: [2, 0, 0, 0, 0, 1], keeper: [1.5, -1, 1.5, -3, 0], guards: [-3, 4, 3, -3, 0], far: [0, 0, 0, 0, 0],
-  raised: [1, -4, 1, -4, 0.3], dark: [-1, 2, -2.5, -4, 0.4], jailer: [3, -3, 3, 1, 0], others: [0, 0, 0, 0, 0] };
-// A character that came later brings its own numbers in the locked file: start (pitch, size, rough, haunted, far), tone (as above), target (Hz).
-export function addVoice(id, v) { if (v.start) START[id] = v.start; if (v.tone) TONE[id] = v.tone; if (v.target) TARGET[id] = v.target; }
-export const toneFor = id => TONE[id] || [0, 0, 0, 0, 0];
+// Every slider where it does nothing: then the voice is heard as it was spoken.
+export const plain = v => SHOWN.every(s => Math.abs(v[s[0]] - s[5]) < 0.006);
+// Where a slider stands, -1 to 1 or 0 to 1, and back. What does nothing is always in the middle or at the far left, whatever its two ends are.
+export const place = (s, v) => s[3] === s[5] ? v : v < s[5] ? (v - s[5]) / (s[5] - s[3]) : (v - s[5]) / (s[4] - s[5]);
+export const value = (s, p) => Math.abs(p) < 0.04 ? s[5] : s[3] === s[5] ? p : p < 0 ? s[5] + p * (s[5] - s[3]) : s[5] + p * (s[4] - s[5]);
 const named = a => Object.fromEntries(SLIDERS.map((s, i) => [s[0], a[i]]));
-export const startFor = id => named(START[id] || [1, 1, 0, 0, 0]);
+export const mine = () => named([1, 1, 0, 0, 0]);
 export const pack = v => SLIDERS.map(s => +v[s[0]].toFixed(3)).join(' ');
 export function unpack(words) {
   const a = String(words || '').split(' ').map(Number);
@@ -142,39 +137,11 @@ function growl(x, much) {
   return matched(out, x);
 }
 
-// The film finish for one real voice. First the hiss: where s and sh stick out above the rest, only the top steps back, 6 dB at most.
-// Then grit, like tape turned up too far: loud words get rough edges, quiet ones hardly any, and the pitch cannot move.
-export function film(x, much) {
-  const out = new Float32Array(x.length), drive = 1 + 9 * much, mix = 0.9 * Math.sqrt(much), lean = 0.25, rest = Math.tanh(lean);
-  let a = 0, b = 0, hiss = 0, body = 0, cut = 1, l1 = 0, l2 = 0, dc = 0;
-  for (let i = 0; i < x.length; i++) {
-    a += 0.45 * (x[i] - a); b += 0.45 * (a - b); const top = x[i] - b;
-    hiss += 0.006 * (Math.abs(top) - hiss); body += 0.0015 * (Math.abs(b) - body);
-    const want = Math.max(0.5, Math.min(1, (0.35 * body + 0.004) / (hiss + 1e-9))); cut += (want < cut ? 0.01 : 0.001) * (want - cut);
-    const y = b + top * cut; if (!much) { out[i] = y; continue; }
-    l1 += 0.33 * (y - l1); l2 += 0.33 * (l1 - l2);
-    const edge = (Math.tanh(drive * l2 + lean) - rest) / (drive * (1 - rest * rest)); dc += 0.003 * (edge - dc);
-    out[i] = y + mix * (edge - dc - l2);
-  }
-  return matched(out, x);
-}
-
-// breath: how much air is in the voice, part of the character.
-export function change(x, v, breath = 0) {
-  const hz = middle(pitches(x)) || 0, y = growl(shift(x, v.pitch, v.size, hz), v.rough), air = 0.35 * breath + 0.55 * v.haunt;
+export function change(x, v) {
+  const hz = middle(pitches(x)) || 0, y = growl(shift(x, v.pitch, v.size, hz), v.rough), air = 0.55 * v.haunt;
   if (!air) return y;
   // Haunted: the voice itself steps back, its own breath hangs on after the words, and the same voice an octave down lies under it.
   const out = y.map(s => s * (1 - 0.25 * v.haunt)), ghost = whisper(y, hz * v.pitch); for (let i = 0; i < out.length; i++) out[i] += air * ghost[i];
   if (v.haunt) { const under = shift(x, v.pitch * 0.5, v.size * 0.85, hz); let a = 0, b = 0; for (let i = 0; i < out.length; i++) { a += 0.12 * (under[i] - a); b += 0.12 * (a - b); out[i] += 0.6 * v.haunt * b; } }
   return out;
-}
-
-// How deep each single character talks, in Hz. Crowds have none: there, everybody sounding different is the point.
-// Helias has none either: he keeps the pitch of the man who speaks him.
-export const TARGET = { keeper: 100, jailer: 85 };
-
-// How far to move a person toward a character. All their takes together, so a shout stays higher than a whisper.
-export function autoPitch(id, all) {
-  if (!TARGET[id] || all.length < 12) return 1;
-  return Math.max(0.85, Math.min(1.15, TARGET[id] / middle(all)));
 }

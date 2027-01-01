@@ -20,7 +20,7 @@
 <meta name="twitter:title" content="Dark Sirocco: be a voice">
 <meta name="twitter:description" content="Read a few lines into your phone. You'll be in the game.">
 <meta name="twitter:image" content="https://srgerst-web.github.io/creative-boards/dialogue/preview-sirocco.jpg">
-<link rel="stylesheet" href="voices.css?v=15">
+<link rel="stylesheet" href="voices.css?v=17">
 </head>
 <body>
 <main>
@@ -85,7 +85,7 @@ const TRICKS = {
   jailer: 'Smile, and keep smiling while you talk.',
   others: 'Hold your breath for a few seconds first, then speak.'
 };
-import('./voices.js?v=15').then(v => v.start({ code: () => code, setCode: c => { code = via = c; }, setVia: v => { via = v; }, via: () => via, login, api: API, openLines, board, accept, envelope, tidy, credit: () => credit, setCredit: t => { credit = t; try { localStorage.setItem('credit', t); } catch {} }, TRICKS })).catch(e => { console.error(e); document.getElementById('state').textContent = 'The page could not be loaded. Check your internet and load it again.'; });
+import('./voices.js?v=18').then(v => v.start({ code: () => code, setCode: c => { code = via = c; }, setVia: v => { via = v; }, via: () => via, login, api: API, openLines, board, accept, envelope, tidy, credit: () => credit, setCredit: t => { credit = t; try { localStorage.setItem('credit', t); } catch {} }, TRICKS })).catch(e => { console.error(e); document.getElementById('state').textContent = 'The page could not be loaded. Check your internet and load it again.'; });
 </script>
 </body>
 </html>

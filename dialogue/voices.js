@@ -1,8 +1,8 @@
 // The voices page, side "Lines": characters on top, one line at a time, its takes, the character's own sliders. Frozen like the Sounds board: a new wish fits in or goes elsewhere.
 // Nothing here changes a recording, and every mark is the one the old page knows: "<line>" = the picked take, "send <line>", "done <line>", "del <take>", "voice <character>". Both pages can be used side by side.
-import { RATE, measure, denoise, loudness, limit, finish, nameTakes, readIds, readNote } from './takes.js?v=13';
-import { addVoice, SHOWN, startFor, toneFor, pack, unpack, pitches, autoPitch } from './voice.js?v=13';
-import { readOwn } from './own.js?v=13';
+import { RATE, measure, spoken, finish, nameTakes, readIds, readNote } from './takes.js?v=16';
+import { SHOWN, plain, place, value, mine as myVoice, pack, unpack, pitches } from './voice.js?v=16';
+import { readOwn } from './own.js?v=16';
 import { keepSafe, letGo, unsaved } from './keepsafe.js?v=13';
 const $ = id => document.getElementById(id), make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }, button = (cls, text, f) => { const b = make('button', cls, text); b.type = 'button'; b.onclick = f; return b; };
 // Where a character is when he speaks: one still from the game each, place/<character>.jpg. Nobody else has one.
@@ -22,9 +22,9 @@ export async function start(P) {
   let file, got; try { file = await P.openLines(); } catch { state(noLines); return; } if (file?.via) P.setVia(file.via);
   try { got = await P.board(); } catch { state('Could not open the page. Check your internet and load it again.'); return; }
   if (!got.ok) { if (P.login) (await import('./login.js?v=2')).forget(); state('This link does not work. Ask for a new one.'); return; } if (!file) { state(noLines); return; }
-  P.accept(got); const owner = got.owner && P.via() === P.code(), base = file.parts, seen = file.seen || {}, game = file.game || {}; for (const p of base) if (p.voice) addVoice(p.id, p.voice);
+  P.accept(got); const owner = got.owner && P.via() === P.code(), base = file.parts, seen = file.seen || {}, game = file.game || {};
 
-  let parts = base, part = base[0], at = {}, all = [], picks = {}, how = 'changed', ready = !owner; const mineNow = {}; // mineNow: takes made on this page and not yet in the store, by line
+  let parts = base, part = base[0], at = {}, all = [], picks = {}, ready = !owner; const mineNow = {}; // mineNow: takes made on this page and not yet in the store, by line
   const get = q => fetch(P.api + '?code=' + encodeURIComponent(P.code()) + q).then(r => r.json()), post = async o => { const r = await fetch(P.api, { method: 'POST', body: JSON.stringify(o) }).then(r => r.json()); if (!r.ok) throw new Error(r.error || 'store'); return r; };
   const put = (k, v) => { if (v) picks[k] = v; else delete picks[k]; }, mark = async (k, v) => { await post({ code: P.code(), action: 'pick', line: k, take: v }); put(k, v); };
   // Several marks that belong together: shown at once, and all taken back if one is not saved.
@@ -33,22 +33,21 @@ export async function start(P) {
   const delKey = id => 'del ' + id.slice(-36), lines = p => p.lines.filter(l => !l.old), line = () => lines(part)[at[part.id] || 0], takesOf = l => all.filter(t => t.line === l.id && !picks[delKey(t.id)]);
   const isDone = l => { const m = picks['done ' + l.id]; return m && (l.own || m !== seen[l.id]) ? m.startsWith('yes') : !!l.done; };
   const keptOf = l => { if (!isDone(l)) return null; const m = /^(\S+) \d+ /.exec(picks['send ' + l.id] || ''), id = m ? m[1] : picks[l.id], t = takesOf(l); return t.find(t => t.id === id) || (m ? null : t[0]) || null; };
-  const personOf = l => part.people?.find(p => p.lines.includes(l.id)) || null, keyOf = l => { const w = personOf(l); return 'voice ' + part.id + (w?.id ? '-' + w.id : ''); }, voiceOf = l => unpack(picks[keyOf(l)]) || unpack(picks['voice ' + part.id]) || startFor(part.id), before = {};
+  const personOf = l => part.people?.find(p => p.lines.includes(l.id)) || null, keyOf = l => { const w = personOf(l); return 'voice ' + part.id + (w?.id ? '-' + w.id : ''); }, voiceOf = l => unpack(picks[keyOf(l)]) || unpack(picks['voice ' + part.id]) || myVoice();
 
   // The owner's own tabs and lines, only to read and record. They are written on the old page.
   function ownLines() { const o = readOwn(picks), live = id => o.lines.filter(l => l.tab === id && !l.off); parts = [...base.map(p => ({ ...p, lines: [...p.lines, ...live(p.id)] })), ...o.tabs.filter(t => !t.off).map(t => ({ id: t.id, title: t.title, own: true, travels: 'others', lines: live(t.id) }))]; for (const p of parts) { const more = o.people[p.id]; if (more) p.people = [...(p.people || []), ...more.map(w => ({ ...w, lines: [] }))].map(w => ({ ...w, lines: [...w.lines, ...p.lines.filter(l => l.own && l.person === w.id).map(l => l.id)] })).filter(w => w.lines.length); } part = parts.find(p => p.id === part.id) || parts[0]; }
 
-  // Hearing, always clean and dry. "My voice": the take as it was spoken, only hum and noise out. "Changed": with the character's sliders, and that is what the game gets. Distance and echo are made in the game.
+  // Hearing: one Play. The recording as it is, with the sliders as they stand now and nothing else. Cleaning, distance and echo are made on the way into the game, by Systems.
   const heard = new Map(); let ctx = null, source = null, playing = null, last = null, turn = 0;
   const open = async data => { const b = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(data), x = new Float32Array(b.length); for (let c = 0; c < b.numberOfChannels; c++) b.getChannelData(c).forEach((v, i) => { x[i] += v / b.numberOfChannels; }); return { raw: x, m: measure(x), hz: pitches(x), made: {} }; };
   const hear = t => { if (!heard.has(t.id)) heard.set(t.id, (t.blob ? t.blob.arrayBuffer() : get('&take=' + encodeURIComponent(t.id)).then(r => { if (!r.ok) throw 0; return Uint8Array.from(atob(r.audio), c => c.charCodeAt(0)).buffer; })).then(open).catch(() => { heard.delete(t.id); return null; })); return heard.get(t.id); };
-  function clean(h) { const from = Math.max(0, h.m.from - 0.06 * RATE), x = denoise(h.raw, h.m.gap).slice(from, Math.min(h.raw.length, h.m.to + 0.12 * RATE)), g = 10 ** (Math.min(45, -20 - loudness(x)) / 20); for (let i = 0; i < x.length; i++) x[i] *= g * Math.min(1, i / 480, (x.length - i) / 2400); limit([x]); const b = new OfflineAudioContext(1, 1, RATE).createBuffer(1, x.length, RATE); b.copyToChannel(x, 0); return b; }
   const stop = () => { turn++; try { source?.stop(); } catch {} source = null; playing = null; paintPlay(); }, paintPlay = () => document.querySelectorAll('.play').forEach(b => { const on = !!playing && b.dataset.take === playing; b.textContent = on ? 'Stop' : 'Play'; b.classList.toggle('on', on); });
   async function play(t, again) {
     const same = playing === t.id; stop(); if (same && !again) return; ctx ??= new AudioContext(); ctx.resume(); const mine = turn, l = line(), p = part; playing = t.id; last = t; paintPlay();
     const h = await hear(t); if (mine !== turn) return; if (!h) { stop(); said('That take does not open. Try again.'); return; }
-    let buf; if (!owner || how === 'mine') buf = await (h.clean ??= clean(h)); else {
-      const same = await Promise.all(all.filter(x => x.who === t.who && p.lines.some(l => l.id === x.line)).map(hear)), by = autoPitch(p.id, [...same.flatMap(h => h ? h.hz : []), ...(t.blob ? h.hz : [])]), v0 = voiceOf(l), v = { ...v0, pitch: Math.max(0.78, Math.min(1.25, v0.pitch * by)), size: v0.size * by ** 0.4 }, key = pack(v); if (h.made.key !== key) h.made = { key, buf: finish(h.raw, h.m, v, toneFor(p.id)) }; buf = await h.made.buf; }
+    let buf; if (!owner || plain(voiceOf(l))) buf = h.clean ??= spoken(h.raw); else {
+      const v = voiceOf(l), key = pack(v); if (h.made.key !== key) h.made = { key, buf: finish(h.raw, v) }; buf = await h.made.buf; }
     if (mine !== turn) return; source = ctx.createBufferSource(); source.buffer = buf; source.connect(ctx.destination); source.onended = () => { if (mine === turn) stop(); }; source.start();
   }
 
@@ -87,9 +86,8 @@ export async function start(P) {
   addEventListener('beforeunload', e => { if (Object.values(mineNow).flat().some(t => t.state !== 'saved')) e.preventDefault(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) rec?.end(); });
 
   async function keep(l, t) {
-    if (keptOf(l)?.id === t.id) return marks({ ['done ' + l.id]: 'no ' + Date.now() }); const when = Date.now(), p = part; let by = 1;
-    try { by = autoPitch(p.id, (await Promise.all(all.filter(x => x.who === t.who && p.lines.some(l => l.id === x.line)).map(hear))).flatMap(h => h ? h.hz : [])); } catch {}
-    await marks({ [l.id]: t.id, ['send ' + l.id]: t.id + ' ' + when + ' ' + pack(voiceOf(l)) + ' ' + +by.toFixed(3), ['done ' + l.id]: 'yes ' + when });
+    if (keptOf(l)?.id === t.id) return marks({ ['done ' + l.id]: 'no ' + Date.now() }); const when = Date.now();
+    await marks({ [l.id]: t.id, ['send ' + l.id]: t.id + ' ' + when + ' ' + pack(voiceOf(l)) + ' 1', ['done ' + l.id]: 'yes ' + when });
   }
   let lastGone = null; const away = async t => { stop(); lastGone = t; const m = { [delKey(t.id)]: 'yes ' + Date.now() }; if (keptOf(line())?.id === t.id) m['done ' + t.line] = 'no ' + Date.now(); if (picks[t.line] === t.id) m[t.line] = ''; await marks(m); };
 
@@ -101,12 +99,12 @@ export async function start(P) {
 
   // The sliders belong to the character (or to one person where several share a tab), not to the line.
   const saving = {}; function sliders(l) {
-    const key = keyOf(l), v = voiceOf(l), box = make('section', 'card'), who = personOf(l), name = who?.title || part.title, tell = make('p', '', ''), back = button('', 'Back to how it was', () => { set(before[key]); draw(); again(); }); if (!(key in before)) before[key] = picks[key] || '';
-    const set = w => { put(key, w); back.disabled = (picks[key] || '') === before[key]; clearTimeout(saving[key]); tell.textContent = 'Saving...'; saving[key] = setTimeout(async () => { try { await mark(key, w); tell.textContent = 'Saved.'; alarm(''); } catch { put(key, w); tell.textContent = ''; alarm('The sliders were not saved. Check your internet and move one again.'); } }, 600); };
-    const again = () => { how = 'changed'; paintHow(); const t = last && last.line === l.id && playing ? last : keptOf(l) || (last?.line === l.id ? last : takesOf(l)[0]); if (t) play(t, true); }; back.disabled = (picks[key] || '') === before[key];
-    box.append(make('h2', '', 'The voice of ' + name), ...SHOWN.map(([id, low, high, min, max]) => { const r = make('label', 'slide'), i = make('input'); i.type = 'range'; i.min = min; i.max = max; i.step = 0.01; i.value = v[id]; i.setAttribute('aria-label', low + ' to ' + high); i.onchange = () => { v[id] = Number(i.value); set(pack(v)); again(); }; r.append(make('span', '', low), i, make('span', '', high)); return r; })); const u = make('div', 'under'); u.append(back, tell); box.append(u); return box;
+    const key = keyOf(l), v = voiceOf(l), box = make('section', 'card'), who = personOf(l), name = who?.title || part.title, tell = make('p', '', ''), back = button('', 'Back to my voice', () => { set(pack({ ...myVoice(), far: v.far })); draw(); again(); });
+    const set = w => { put(key, w); back.disabled = plain(voiceOf(l)); clearTimeout(saving[key]); tell.textContent = 'Saving...'; saving[key] = setTimeout(async () => { try { await mark(key, w); tell.textContent = 'Saved.'; alarm(''); } catch { put(key, w); tell.textContent = ''; alarm('The sliders were not saved. Check your internet and move one again.'); } }, 600); };
+    const again = () => { const t = last && last.line === l.id && playing ? last : keptOf(l) || (last?.line === l.id ? last : takesOf(l)[0]); if (t) play(t, true); }; back.disabled = plain(voiceOf(l));
+    box.append(make('h2', '', 'The voice of ' + name), make('p', 'how', 'The mark on each slider is your own voice.'), ...SHOWN.map(k => { const [id, low, high, min, , none] = k, side = min !== none; const r = make('label', 'slide'), i = make('input'); i.type = 'range'; i.min = side ? -1 : 0; i.max = 1; i.step = 0.02; i.value = place(k, v[id]); i.setAttribute('aria-label', low + ' to ' + high); const rail = make('div', 'rail'); rail.style.setProperty('--at', side ? 0.5 : 0); rail.append(i); i.onchange = () => { v[id] = value(k, +i.value); i.value = place(k, v[id]); set(pack(v)); again(); }; r.append(make('span', '', low), rail, make('span', '', high)); return r; })); const u = make('div', 'under'); u.append(back, tell); box.append(u); return box;
   }
-  const WAYS = [['mine', 'My voice'], ['changed', 'Changed']], paintHow = () => document.querySelectorAll('.hear button').forEach(b => b.setAttribute('aria-pressed', b.dataset.how === how));
+
   const goTo = i => { rec?.end(); stop(); last = null; words = ''; lastGone = null; at[part.id] = i; draw(); scrollTo(0, 0); };
 
   function draw() {
@@ -117,9 +115,9 @@ export async function start(P) {
     const go = make('div', 'go'), r = button('rec', 'Record', record), b = button('', 'Back', () => goTo(i - 1)), x = button('', 'Next line', () => goTo(i + 1)); b.disabled = !i; x.disabled = i === ls.length - 1; go.append(r, b, x); const s = make('p', 'say', words); s.setAttribute('role', 'status'); card.append(meterBar(), go, s);
     const list = [...(owner ? takesOf(l) : []), ...(mineNow[l.id] || [])], out = [card];
     if (PLACES[part.id]) out.unshift(stills[part.id] ??= still(PLACES[part.id]));
-    if (list.length || lastGone) { const c = make('section', 'card'); if (owner && list.length) { const h = make('div', 'hear'); h.setAttribute('role', 'group'); h.setAttribute('aria-label', 'How you hear it'); h.append(make('span', '', 'You hear it:'), ...WAYS.map(([id, t]) => { const b = button('', t, () => { how = id; paintHow(); if (playing && last) play(last, true); }); b.dataset.how = id; return b; })); c.append(h); } c.append(...list.map(t => takeRow(l, t)));
+    if (list.length || lastGone) { const c = make('section', 'card'); c.append(...list.map(t => takeRow(l, t)));
       if (lastGone) { const u = make('div', 'under'), g = lastGone; u.append(make('span', '', g.label + ' is deleted.'), button('del', 'Bring it back', () => { lastGone = null; marks({ [delKey(g.id)]: '' }); })); c.append(u); } out.push(c); }
-    if (owner && ready) out.push(sliders(l)); $('place').replaceChildren(...out); paintHow(); paintPlay(); paintRec(); fit(stills[part.id]);
+    if (owner && ready) out.push(sliders(l)); $('place').replaceChildren(...out); paintPlay(); paintRec(); fit(stills[part.id]);
   }
   async function load() { try { const r = await get('&takes=1'); if (!r.ok) throw 0; all = nameTakes(readIds(r.takes)); picks = r.picks; const n = {}; for (const t of all) { const k = t.line + ' ' + t.who; n[k] = (n[k] || 0) + 1; t.label = t.who + ', take ' + n[k]; } ready = true; ownLines(); alarm(''); } catch { alarm('Could not get the recordings. Check your internet and load the page again.'); } }
 

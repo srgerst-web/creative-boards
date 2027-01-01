@@ -1,7 +1,7 @@
 // The owner's side of the board: hear the recordings that came in, cleaned up, with the clearest one already picked.
 // Nothing here changes a recording. The raw file stays as it is in Drive; the cleaning happens while you listen.
-import { addVoice, SHOWN, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=13';
-import { makeOwn } from './own.js?v=13';
+import { SHOWN, plain, place, value, mine as myVoice, pack, unpack, change, pitches } from './voice.js?v=16';
+import { makeOwn } from './own.js?v=16';
 export const RATE = 48000, N = 1024, HOP = 256;
 const FRAME = 960;
 const db = v => 20 * Math.log10(v + 1e-9);
@@ -42,39 +42,6 @@ export function fft(re, im, back) {
   if (back) for (let i = 0; i < N; i++) { re[i] /= N; im[i] /= N; }
 }
 
-// Learns the steady noise from the quietest moments and turns only that down.
-export function denoise(x, gap) {
-  const pad = new Float32Array(x.length + 2 * N); pad.set(x, N);
-  const count = Math.floor((pad.length - N) / HOP) + 1, out = new Float32Array(pad.length), half = N / 2 + 1, energy = [];
-  const re = new Float64Array(N), im = new Float64Array(N), power = new Float32Array(count * half);
-  const load = f => { for (let i = 0; i < N; i++) { re[i] = pad[f * HOP + i] * HANN[i]; im[i] = 0; } fft(re, im); };
-  for (let f = 0; f < count; f++) {
-    load(f); let s = 0; for (let k = 0; k < half; k++) s += power[f * half + k] = re[k] * re[k] + im[k] * im[k];
-    if (f >= 4 && f < count - 4) energy.push([s, f]);
-  }
-  energy.sort((a, b) => a[0] - b[0]);
-  const quiet = energy.slice(0, Math.max(6, Math.floor(energy.length * 0.1))), noise = new Float64Array(half);
-  for (const [, f] of quiet) for (let k = 0; k < half; k++) noise[k] += power[f * half + k] / quiet.length;
-  // With no real pause in the take, the "quiet" moments are partly voice, so go easier.
-  const least = gap > 15 ? 0.12 : 0.4, over = gap > 15 ? 1.6 : 1.2, near = new Float32Array(count * half), sum = new Float64Array(half + 1);
-  // How far each spot stands above the noise, judged together with its neighbours. A single spot jumps about; a soft "s" or "f" fills a whole area.
-  for (let f = 0; f < count; f++) {
-    for (let k = 0; k < half; k++) sum[k + 1] = sum[k] + power[f * half + k] / (noise[k] + 1e-12);
-    for (let k = 0; k < half; k++) { const w = 2 + (k >> 5), a = Math.max(0, k - w), b = Math.min(half, k + w + 1); near[f * half + k] = (sum[b] - sum[a]) / (b - a); }
-  }
-  const was = new Float64Array(half).fill(least);
-  for (let f = 0; f < count; f++) {
-    load(f); const row = i => Math.max(0, Math.min(count - 1, i)) * half, a = row(f - 1), b = row(f), c = row(f + 1);
-    for (let k = 0; k < half; k++) {
-      const above = 0.25 * near[a + k] + 0.5 * near[b + k] + 0.25 * near[c + k], want = Math.max(least, 1 - over / (above + 1e-9));
-      was[k] += (want > was[k] ? 0.8 : 0.2) * (want - was[k]); re[k] *= was[k]; im[k] *= was[k]; if (k && k < N / 2) { re[N - k] *= was[k]; im[N - k] *= was[k]; }
-    }
-    fft(re, im, true);
-    for (let i = 0; i < N; i++) out[f * HOP + i] += re[i] * HANN[i] / 1.5;
-  }
-  return out.slice(N, N + x.length);
-}
-
 // How loud the talking is, in dB. Pauses do not count, and neither does rumble, so every line can be set to the same strength.
 export function loudness(x) {
   const y = new Float32Array(x.length); let a = 0, p = 0;
@@ -84,42 +51,18 @@ export function loudness(x) {
   return 10 * Math.log10(s / n + 1e-12);
 }
 
-// Turns down only the short peaks, a moment before they arrive, instead of making the whole line quieter for them.
-export function limit(parts, most = 0.89) {
-  const B = 48, count = Math.ceil(parts[0].length / B), need = new Float32Array(count).fill(1), wide = 5;
-  for (const d of parts) for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > most) { const b = Math.floor(i / B); need[b] = Math.min(need[b], most / v); } }
-  const low = need.map((_, i) => { let m = 1; for (let j = Math.max(0, i - wide - 1); j <= Math.min(count - 1, i + wide + 1); j++) m = Math.min(m, need[j]); return m; });
-  for (let i = 1; i < count; i++) low[i] = Math.min(low[i], low[i - 1] + 0.02);
-  const g = low.map((_, i) => { let s = 0; for (let j = -wide; j <= wide; j++) s += low[Math.max(0, Math.min(count - 1, i + j))]; return s / (2 * wide + 1); });
-  for (const d of parts) for (let i = 0; i < d.length; i++) { const p = i / B - 0.5, b = Math.floor(p), a = g[Math.max(0, b)], c = g[Math.min(count - 1, b + 1)]; d[i] = Math.max(-most, Math.min(most, d[i] * (a + (c - a) * (p - b)))); }
+// Every take is played equally loud, and that is one turn of the volume for the whole take: nothing is pressed or cut. Only where a peak would not fit it stays a little quieter.
+function even(x) {
+  let top = 1e-6; for (const v of x) top = Math.max(top, Math.abs(v));
+  const g = Math.min(10 ** (Math.min(45, -23 - loudness(x)) / 20), 0.98 / top), n = x.length, b = new OfflineAudioContext(1, 1, RATE).createBuffer(1, Math.max(1, n), RATE);
+  b.copyToChannel(x.map((v, i) => v * g * Math.min(1, i / 240, (n - 1 - i) / 240)), 0); return b;
 }
 
-function level(x, target) {
-  const y = Float32Array.from(x), gain = 10 ** (Math.min(45, target - loudness(x)) / 20);
-  for (let i = 0; i < y.length; i++) y[i] *= gain;
-  limit([y]); return y;
-}
+// The recording as it is. The page does nothing to it: cleaning is Reliquary's, on the way into the game.
+export const spoken = raw => even(raw);
 
-// The clean, changed, dry voice: exactly what the game gets. Distance, echo and mix are made there, by Systems. tone belongs to the character: chest, middle, bite, air, breath. A sixth number means the film finish.
-export async function finish(raw, m, v = { pitch: 1, size: 1, rough: 0, haunt: 0, far: 0 }, tone = [0, 0, 0, 0, 0]) {
-  const from = Math.max(0, m.from - 0.06 * RATE), to = Math.min(raw.length, m.to + 0.12 * RATE);
-  const own = tone[5], clean = level(denoise(raw, m.gap).slice(from, to), -20), x = level(own ? film(change(clean, { ...v, rough: 0 }), v.rough) : change(clean, v, tone[4]), -20), fadeIn = 0.01 * RATE, fadeOut = Math.min(0.08 * RATE, x.length);
-  for (let i = 0; i < fadeIn && i < x.length; i++) x[i] *= i / fadeIn;
-  for (let i = 0; i < fadeOut; i++) x[x.length - 1 - i] *= i / fadeOut;
-  const ctx = new OfflineAudioContext(1, x.length, RATE);
-  const buf = ctx.createBuffer(1, x.length, RATE); buf.copyToChannel(x, 0);
-  const src = ctx.createBufferSource(); src.buffer = buf;
-  const filter = (type, f, gain = 0, q = 0.7) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.gain.value = gain; n.Q.value = q; return n; };
-  const press = ctx.createDynamicsCompressor(); press.threshold.value = -22; press.ratio.value = 2.5; press.attack.value = 0.005; press.release.value = 0.15;
-  if (own) { press.threshold.value = -30; press.attack.value = 0.012; press.release.value = 0.25; }
-  let end = src;
-  for (const n of [filter('highpass', 75), filter('peaking', 280, own ? 0 : -2), filter('lowshelf', 220, tone[0]), filter('peaking', 750, tone[1]), filter('peaking', 3000, (own ? 0 : 1.5) + tone[2]), filter('highshelf', 6000, tone[3]), press, filter('lowpass', 18000)]) end = end.connect(n);
-  end.connect(ctx.destination);
-  src.start();
-  // Every line ends up equally loud.
-  const done = await ctx.startRendering(), d = done.getChannelData(0), gain = 10 ** ((-20 - loudness(d)) / 20); for (let i = 0; i < d.length; i++) d[i] *= gain;
-  limit([d]); return done;
-}
+// The recording with the sliders they moved themselves, and nothing else.
+export const finish = async (raw, v) => even(plain(v) ? raw : change(raw, v));
 
 // A file carries "Name 123456": the name for the credits and the number of that phone. Older ones carry only "voice 1234".
 // An old one gets a name only when the same phone has sent exactly one name since. Nothing is guessed.
@@ -157,15 +100,13 @@ export function readNote(picks, id) {
 }
 
 // The three ways to hear a recording. Beside every play button stands which one it is.
-const WAYS = { clean: 'Changed', raw: 'As recorded' };
 export function start({ code, api, el, bar, arrange, seen, game, parts, hooks }) {
-  for (const p of parts) if (p.voice) addVoice(p.id, p.voice);
   // Settled or not: the file says so, unless the owner pressed the button after the file was made. A press is kept beside the picks as "done <line>" = "yes <time>" or "no <time>".
   // The file remembers in "seen" which presses it already took in, so an old press never overrules a newer file.
   const pressed = l => { const m = picks['done ' + l.id]; return m && (l.own || m !== seen[l.id]) ? m.startsWith('yes') : null; }, isDone = l => pressed(l) ?? !!l.done;
   // "send <line>" = "<take> <time> <voice setting> <pitch we set by itself>": what went to the game, as it sounded then. The file's "game" says which of these times are in the game already.
   const sentOf = l => { const m = /^(\S+) (\d+) ((?:-?[\d.]+ ){4}-?[\d.]+) ([\d.]+)$/.exec(picks['send ' + l.id] || ''); return m && isDone(l) ? { take: m[1], at: m[2], voice: unpack(m[3]), by: Number(m[4]) } : null; }, pending = {};
-  let takes = [], gone = [], all = [], picks = {}, open = false, how = 'clean', now = null, ctx = null, source = null, playing = null, running = 0, turn = 0;
+  let takes = [], gone = [], all = [], picks = {}, open = false, now = null, ctx = null, source = null, playing = null, running = 0, turn = 0;
   let lastPlay = null, ready = false;
   const waiting = [], heard = new Map(), get = q => fetch(api + '?code=' + encodeURIComponent(code) + q).then(r => r.json());
   const stop = () => { turn++; try { source?.stop(); } catch {} source = null; if (playing) playing.textContent = playing.dataset.word || 'Play'; playing = null; };
@@ -207,7 +148,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
     button.dataset.word = 'Listen'; return play(id, button, say);
   }
 
-  let lastAs = null; const tag = () => { const s = el('span', 'heardas', WAYS[how].toLowerCase()); s.style.cssText = 'color:var(--hot);font-size:15px;align-self:center'; return s; };
+  let lastAs = null; 
   async function play(id, button, say, as) {
     const same = playing === button; stop(); if (same) return;
     ctx ??= new AudioContext(); ctx.resume();
@@ -216,8 +157,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
     const t = await hear(id); if (mine !== turn) return;
     if (!t) { stop(); say('Could not open that take. Try again.'); return; }
     let buf;
-    if (how === 'raw') { buf = ctx.createBuffer(1, t.raw.length, RATE); buf.copyToChannel(t.raw, 0); }
-    else { const part = now, by = as?.by || await autoFor(part, id), base = as?.voice || voiceOf(part, personOf(part, takeOf(id)?.line)), v = { ...base, pitch: Math.max(0.78, Math.min(1.25, base.pitch * by)), size: base.size * by ** 0.4 }; if (mine !== turn) return; const key = how + ' ' + pack(v); if (t.made.key !== key) t.made = { key, buf: finish(t.raw, t.m, v, toneFor(part.id)) }; buf = await t.made.buf; }
+    { const part = now, v = as?.voice || voiceOf(part, personOf(part, takeOf(id)?.line)), key = pack(v); if (t.made.key !== key) t.made = { key, buf: finish(t.raw, v) }; buf = await t.made.buf; }
     if (mine !== turn) return;
     source = ctx.createBufferSource(); source.buffer = buf; source.connect(ctx.destination);
     source.onended = () => { if (mine === turn) stop(); };
@@ -247,7 +187,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
     const pick = t => { if (picks[id] !== t.id) save(t.id); if (playing) stop(); play(t.id, main, say); };
     main.addEventListener('click', () => play(chosen().id, main, say)); auto.addEventListener('click', () => { stop(); save(null); });
     off.hidden = !!l.old; off.addEventListener('click', () => { if (chosen()) submit(l, chosen()); });
-    row.append(main, tag(), off, auto); list.append(...mine.map((t, i) => { const p = el('div', 'pair'); p.append(buttons[i], remover(t, say)); return p; }));
+    row.append(main, off, auto); list.append(...mine.map((t, i) => { const p = el('div', 'pair'); p.append(buttons[i], remover(t, say)); return p; }));
     rack.append(el('p', 'dim', mine.length === 1 ? '1 recording came in' : mine.length + ' recordings came in'), list, row, msg); if (told[id]) rack.append(el('p', 'msg', told[id])); box.append(rack);
     paint(); if (!chosen()) say('Listening to them...');
     Promise.all(mine.map(t => hear(t.id))).then(r => { results = r; best = mine.reduce((a, t, i) => r[i] && (!a || r[i].m.score > r[mine.indexOf(a)].m.score) ? t : a, null); if (!chosen()) say('Could not open these. Press Check for new.'); else paint(); });
@@ -256,7 +196,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
   // What went to the game: only to hear, as it was sent, and the way back.
   function sentRack(box, l) {
     const s = sentOf(l), t = takes.find(t => t.id === (s ? s.take : picks[l.id])) || (s ? null : takes.find(t => t.line === l.id)), r = el('div', 'rack'), row = el('div', 'row'), msg = el('p', 'msg'), main = el('button', '', 'Play'), back = el('button', '', 'Bring it back'), say = t => { msg.textContent = t; };
-    msg.setAttribute('role', 'status'); if (t) { chosenOf[l.id] = () => t; main.addEventListener('click', () => play(t.id, main, say, s)); row.append(main, tag()); } row.append(back);
+    msg.setAttribute('role', 'status'); if (t) { chosenOf[l.id] = () => t; main.addEventListener('click', () => play(t.id, main, say, s)); row.append(main); } row.append(back);
     r.append(el('p', 'dim', (t ? t.label + '. ' : '') + (s && game[l.id] === s.at ? 'In the game.' : 'On its way into the game.') + (l.own || l.done ? '' : ' Friends see the line until the next update.')), row, msg); if (told[l.id]) say(told[l.id]); box.append(r);
     back.addEventListener('click', () => { told[l.id] = ''; toast.hidden = true; settleAs({ ['done ' + l.id]: 'no ' + Date.now() }).catch(() => { told[l.id] = 'Could not save that. Try again.'; draw(); }); });
   }
@@ -268,8 +208,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
   let busy = null;
   async function submit(l, t) {
     const part = now, voice = pack(voiceOf(part, personOf(part, l.id))), at = Date.now(); told[l.id] = ''; let done; busy = new Promise(y => { done = y; });
-    const by = await autoFor(part, t.id).catch(() => 1);
-    const saved = settleAs({ [l.id]: t.id, ['send ' + l.id]: t.id + ' ' + at + ' ' + voice + ' ' + +by.toFixed(3), ['done ' + l.id]: 'yes ' + at }); if (now === part) tellSent(l);
+    const saved = settleAs({ [l.id]: t.id, ['send ' + l.id]: t.id + ' ' + at + ' ' + voice + ' 1', ['done ' + l.id]: 'yes ' + at }); if (now === part) tellSent(l);
     try { await saved; } catch { told[l.id] = 'This did not get through to the game. Check your internet and send it again.'; draw(); tellSent(l, 'That did not get through. The line is back on the page.'); } done();
   }
   // How many are left, on every tab and in words.
@@ -308,30 +247,18 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
     d.append(msg); document.getElementById('lines').append(d);
   }
 
-  const modes = Object.entries(WAYS).map(([id, words]) => { const b = el('button', 'take', words); b.dataset.way = id; b.addEventListener('click', () => { const again = playing && lastPlay; stop(); how = id; paintWay(); if (again) play(...again, lastAs); }); return b; });
-  const paintWay = () => { for (const b of modes) { const on = b.dataset.way === how; b.setAttribute('aria-pressed', on); b.textContent = (on ? '\u2713 ' : '') + WAYS[b.dataset.way]; } document.querySelectorAll('.heardas').forEach(s => { s.textContent = WAYS[how].toLowerCase(); }); }; paintWay();
+
   const fresh = el('button', '', 'Check for new'), note = el('p', 'msg'), row = el('div', 'row');
   const voice = el('div', 'voice');
-  note.setAttribute('role', 'status'); row.append(...modes, fresh); bar.replaceChildren(el('p', 'dim', 'How the recordings sound when you press Play. Press another one while it plays and you hear the same line that way:'), row, note, voice); bar.hidden = false;
+  note.setAttribute('role', 'status'); row.append(fresh); bar.replaceChildren(row, note, voice); bar.hidden = false;
   // Voice settings are kept beside the picks, under the name "voice <character>". Where several people share a page, the file says who says what (people),
   // and each has a setting of their own, "voice <character>-<person>". Without one they start from the character's setting, which is only read here, never changed.
   const chosenOf = {}, unfolded = new Set(), saving = {}, unsaved = {};
   const personOf = (part, line) => part.people?.find(p => p.lines.includes(line)) || null, keyOf = (part, person) => 'voice ' + part.id + (person?.id ? '-' + person.id : '');
-  const voiceOf = (part, person) => person && unpack(picks[keyOf(part, person)]) || unpack(picks['voice ' + part.id]) || startFor(part.id);
-  const auto = el('p', 'dim');
-  // Deleted takes still count here: throwing one away must not move the voice of the others.
-  const byWho = async (part, who) => (await Promise.all(all.filter(t => t.who === who && part.lines.some(l => l.id === t.line)).map(t => hear(t.id)))).flatMap(t => t ? t.hz : []);
-  const autoFor = async (part, id) => { const t = takeOf(id), own = trials[id] ? (await hear(id))?.hz || [] : []; return autoPitch(part.id, [...await byWho(part, t.who), ...own]); };
-  async function tellAuto() {
-    const part = now; auto.textContent = '';
-    if (!TARGET[part.id]) { auto.textContent = part.id === 'helias' ? 'Helias keeps his own pitch. The third slider sets how much grit he gets.' : 'This is a crowd, so everybody keeps their own pitch.'; return; }
-    const whos = [...new Set(takes.filter(t => part.lines.some(l => l.id === t.line)).map(t => t.who))]; if (!whos.length) return;
-    const said = await Promise.all(whos.map(async w => { const p = Math.round((autoPitch(part.id, await byWho(part, w)) - 1) * 100); return w + (p ? ' ' + Math.abs(p) + '% ' + (p < 0 ? 'deeper' : 'higher') : ' as is'); }));
-    if (now === part) auto.textContent = 'Set by itself: ' + said.join(', ') + '. The first slider goes on top of that.';
-  }
+  const voiceOf = (part, person) => person && unpack(picks[keyOf(part, person)]) || unpack(picks['voice ' + part.id]) || myVoice();
   // The sliders for one character, or for one person of it.
   function panel(part, person, changed = () => {}) {
-    const v = voiceOf(part, person), key = keyOf(part, person), said = el('p', 'msg', key in unsaved ? 'Saving...' : ''), back = el('button', '', 'Back to my starting point'), inputs = {};
+    const v = voiceOf(part, person), key = keyOf(part, person), said = el('p', 'msg', key in unsaved ? 'Saving...' : ''), back = el('button', '', 'Back to my voice'), inputs = {};
     said.setAttribute('role', 'status');
     const keep = words => {
       if (words) picks[key] = words; else delete picks[key]; unsaved[key] = words; changed();
@@ -341,16 +268,16 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
         catch { said.textContent = 'Could not save. Move a slider to try again.'; }
       }, 600);
     };
-    const rows = SHOWN.map(([name, low, high, min, max]) => {
-      const l = el('label', 'slide'), i = inputs[name] = el('input'); i.type = 'range'; i.min = min; i.max = max; i.step = 0.01; i.value = v[name];
+    const rows = SHOWN.map(k => { const [name, low, high, min, , none] = k;
+      const l = el('label', 'slide'), i = inputs[name] = el('input'); i.type = 'range'; i.min = min !== none ? -1 : 0; i.max = 1; i.step = 0.02; i.value = place(k, v[name]);
       i.setAttribute('aria-label', low + ' to ' + high + (person ? ', ' + person.title : ''));
-      i.addEventListener('change', () => { v[name] = Number(i.value); keep(pack(v)); again(); });
+      i.addEventListener('change', () => { v[name] = value(k, +i.value); i.value = place(k, v[name]); keep(pack(v)); again(); });
       l.append(el('span', '', low), i, el('span', '', high)); return l;
     });
-    back.addEventListener('click', () => { keep(''); Object.assign(v, voiceOf(part, person)); for (const n in inputs) inputs[n].value = v[n]; again(); });
+    back.addEventListener('click', () => { Object.assign(v, myVoice(), { far: v.far }); keep(pack(v)); for (const k of SHOWN) inputs[k[0]].value = place(k, v[k[0]]); again(); });
     // Plays the last line again. If that was somebody else's, this person's own first recording instead.
     const again = () => {
-      if (how === 'raw') modes[0].click(); let p = lastPlay;
+      let p = lastPlay;
       if (person && !(p && person.lines.includes(takeOf(p[0])?.line))) { const id = person.lines.find(l => chosenOf[l]); p = id && [chosenOf[id]().id, person.plays[id], t => { said.textContent = t; }]; }
       if (p) { stop(); play(...p); }
     };
@@ -359,7 +286,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
   const quoted = l => /^\([^()]+\)[.!]?$/.test(l.words) ? l.words : '\u201c' + l.words + '\u201d';
   function sliders() {
     if (!now) return; const part = now;
-    if (!part.people) { voice.replaceChildren(el('h3', '', 'Voice: ' + part.title), el('p', 'dim', 'Play a line first. Then move a slider, and it plays again with the change.'), ...panel(part, null), auto); tellAuto(); return; }
+    if (!part.people) { voice.replaceChildren(el('h3', '', 'Voice: ' + part.title), el('p', 'dim', 'Play a line first. Then move a slider, and it plays again with the change.'), ...panel(part, null)); return; }
     // A line nobody was given keeps the character's own setting.
     voice.replaceChildren(el('h3', '', 'Voices: one for each person'), el('p', 'dim', 'Open one and play a line. Then move a slider, and it plays again. Only the lines listed there change.'), ...part.people.map(person => {
       const d = el('details', 'person'), top = el('summary', '', person.title), state = el('span', 'dim'); person.plays = {}; d.dataset.person = person.id; d.open = unfolded.has(keyOf(part, person));
@@ -369,7 +296,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
       d.append(top, el('p', 'dim', mine.length > 1 ? 'Changes these ' + mine.length + ' lines, all one person:' : 'Changes only this line:'), ...mine.map(l => {
         const row = el('div', 'own'), b = person.plays[l.id] = el('button', 'send', 'Play'), none = !takes.some(t => t.line === l.id); b.setAttribute('aria-label', 'Play ' + l.words); b.disabled = none;
         b.addEventListener('click', () => { const t = chosenOf[l.id]?.(); if (t) play(t.id, b, t => { msg.textContent = t; }); });
-        const words = el('p', '', quoted(l)); if (none) words.append(el('br'), el('span', 'dim', 'No recording yet')); row.append(b, tag(), words); return row;
+        const words = el('p', '', quoted(l)); if (none) words.append(el('br'), el('span', 'dim', 'No recording yet')); row.append(b, words); return row;
       }), msg, ...panel(part, person, tell)); return d;
     }));
   }
