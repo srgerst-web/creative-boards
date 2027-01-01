@@ -1,7 +1,7 @@
 // The owner's side of the board: hear the recordings that came in, cleaned up, with the clearest one already picked.
 // Nothing here changes a recording. The raw file stays as it is in Drive; the cleaning happens while you listen.
-import { addVoice, SLIDERS, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=11';
-import { makeOwn } from './own.js?v=11';
+import { addVoice, SLIDERS, startFor, toneFor, pack, unpack, change, film, pitches, autoPitch, TARGET } from './voice.js?v=12';
+import { makeOwn } from './own.js?v=12';
 export const RATE = 48000, N = 1024, HOP = 256;
 const FRAME = 960;
 const db = v => 20 * Math.log10(v + 1e-9);
@@ -180,6 +180,8 @@ export function readNote(picks, id) {
   return { at: Number(first[1]), words };
 }
 
+// The three ways to hear a recording. Beside every play button stands which one it is.
+const WAYS = { cave: 'In the cave', clean: 'Clean', raw: 'As recorded' };
 export function start({ code, api, el, bar, arrange, seen, game, parts, hooks }) {
   for (const p of parts) if (p.voice) addVoice(p.id, p.voice);
   // Settled or not: the file says so, unless the owner pressed the button after the file was made. A press is kept beside the picks as "done <line>" = "yes <time>" or "no <time>".
@@ -229,10 +231,11 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
     button.dataset.word = 'Listen'; return play(id, button, say);
   }
 
+  let lastAs = null; const tag = () => { const s = el('span', 'heardas', WAYS[how].toLowerCase()); s.style.cssText = 'color:var(--hot);font-size:15px;align-self:center'; return s; };
   async function play(id, button, say, as) {
     const same = playing === button; stop(); if (same) return;
     ctx ??= new AudioContext(); ctx.resume();
-    lastPlay = [id, button, say];
+    lastPlay = [id, button, say]; lastAs = as;
     const mine = turn; playing = button; button.textContent = 'Stop';
     const t = await hear(id); if (mine !== turn) return;
     if (!t) { stop(); say('Could not open that take. Try again.'); return; }
@@ -268,7 +271,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
     const pick = t => { if (picks[id] !== t.id) save(t.id); if (playing) stop(); play(t.id, main, say); };
     main.addEventListener('click', () => play(chosen().id, main, say)); auto.addEventListener('click', () => { stop(); save(null); });
     off.hidden = !!l.old; off.addEventListener('click', () => { if (chosen()) submit(l, chosen()); });
-    row.append(main, off, auto); list.append(...mine.map((t, i) => { const p = el('div', 'pair'); p.append(buttons[i], remover(t, say)); return p; }));
+    row.append(main, tag(), off, auto); list.append(...mine.map((t, i) => { const p = el('div', 'pair'); p.append(buttons[i], remover(t, say)); return p; }));
     rack.append(el('p', 'dim', mine.length === 1 ? '1 recording came in' : mine.length + ' recordings came in'), list, row, msg); if (told[id]) rack.append(el('p', 'msg', told[id])); box.append(rack);
     paint(); if (!chosen()) say('Listening to them...');
     Promise.all(mine.map(t => hear(t.id))).then(r => { results = r; best = mine.reduce((a, t, i) => r[i] && (!a || r[i].m.score > r[mine.indexOf(a)].m.score) ? t : a, null); if (!chosen()) say('Could not open these. Press Check for new.'); else paint(); });
@@ -277,7 +280,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
   // What went to the game: only to hear, as it was sent, and the way back.
   function sentRack(box, l) {
     const s = sentOf(l), t = takes.find(t => t.id === (s ? s.take : picks[l.id])) || (s ? null : takes.find(t => t.line === l.id)), r = el('div', 'rack'), row = el('div', 'row'), msg = el('p', 'msg'), main = el('button', '', 'Play'), back = el('button', '', 'Bring it back'), say = t => { msg.textContent = t; };
-    msg.setAttribute('role', 'status'); if (t) { chosenOf[l.id] = () => t; main.addEventListener('click', () => play(t.id, main, say, s)); row.append(main); } row.append(back);
+    msg.setAttribute('role', 'status'); if (t) { chosenOf[l.id] = () => t; main.addEventListener('click', () => play(t.id, main, say, s)); row.append(main, tag()); } row.append(back);
     r.append(el('p', 'dim', (t ? t.label + '. ' : '') + (s && game[l.id] === s.at ? 'In the game.' : 'On its way into the game.') + (l.own || l.done ? '' : ' Friends see the line until the next update.')), row, msg); if (told[l.id]) say(told[l.id]); box.append(r);
     back.addEventListener('click', () => { told[l.id] = ''; toast.hidden = true; settleAs({ ['done ' + l.id]: 'no ' + Date.now() }).catch(() => { told[l.id] = 'Could not save that. Try again.'; draw(); }); });
   }
@@ -329,10 +332,11 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
     d.append(msg); document.getElementById('lines').append(d);
   }
 
-  const modes = [['cave', 'In the cave'], ['clean', 'Clean'], ['raw', 'As recorded']].map(([id, words]) => { const b = el('button', 'take', words); b.setAttribute('aria-pressed', id === how); b.addEventListener('click', () => { stop(); how = id; modes.forEach(m => m.setAttribute('aria-pressed', m === b)); }); return b; });
+  const modes = Object.entries(WAYS).map(([id, words]) => { const b = el('button', 'take', words); b.dataset.way = id; b.addEventListener('click', () => { const again = playing && lastPlay; stop(); how = id; paintWay(); if (again) play(...again, lastAs); }); return b; });
+  const paintWay = () => { for (const b of modes) { const on = b.dataset.way === how; b.setAttribute('aria-pressed', on); b.textContent = (on ? '\u2713 ' : '') + WAYS[b.dataset.way]; } document.querySelectorAll('.heardas').forEach(s => { s.textContent = WAYS[how].toLowerCase(); }); }; paintWay();
   const fresh = el('button', '', 'Check for new'), note = el('p', 'msg'), row = el('div', 'row');
   const voice = el('div', 'voice');
-  note.setAttribute('role', 'status'); row.append(...modes, fresh); bar.replaceChildren(el('p', 'dim', 'How the recordings sound when you press Play:'), row, note, voice); bar.hidden = false;
+  note.setAttribute('role', 'status'); row.append(...modes, fresh); bar.replaceChildren(el('p', 'dim', 'How the recordings sound when you press Play. Press another one while it plays and you hear the same line that way:'), row, note, voice); bar.hidden = false;
   // Voice settings are kept beside the picks, under the name "voice <character>". Where several people share a page, the file says who says what (people),
   // and each has a setting of their own, "voice <character>-<person>". Without one they start from the character's setting, which is only read here, never changed.
   const chosenOf = {}, unfolded = new Set(), saving = {}, unsaved = {};
@@ -389,7 +393,7 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
       d.append(top, el('p', 'dim', mine.length > 1 ? 'Changes these ' + mine.length + ' lines, all one person:' : 'Changes only this line:'), ...mine.map(l => {
         const row = el('div', 'own'), b = person.plays[l.id] = el('button', 'send', 'Play'), none = !takes.some(t => t.line === l.id); b.setAttribute('aria-label', 'Play ' + l.words); b.disabled = none;
         b.addEventListener('click', () => { const t = chosenOf[l.id]?.(); if (t) play(t.id, b, t => { msg.textContent = t; }); });
-        const words = el('p', '', quoted(l)); if (none) words.append(el('br'), el('span', 'dim', 'No recording yet')); row.append(b, words); return row;
+        const words = el('p', '', quoted(l)); if (none) words.append(el('br'), el('span', 'dim', 'No recording yet')); row.append(b, tag(), words); return row;
       }), msg, ...panel(part, person, tell)); return d;
     }));
   }

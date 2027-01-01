@@ -65,7 +65,7 @@ export function offer(place, { el, code, inside }) {
       if ([...tidy(one.value)].length < LEAST) { msg.textContent = 'Too short. At least ' + LEAST + ' characters. A few words in a row are fine.'; one.focus(); return; }
       if (tidy(one.value) !== tidy(two.value)) { msg.textContent = 'The two are not the same. Type them again.'; two.select(); return; }
       go.disabled = true; msg.textContent = 'One moment...';
-      let link; try { link = location.origin + location.pathname + '#' + await lock(code, one.value); } catch { go.disabled = false; msg.textContent = 'That did not work in this browser. Nothing was made.'; return; }
+      let link; try { link = location.origin + location.pathname.replace('old.html', '') + '#' + await lock(code, one.value); } catch { go.disabled = false; msg.textContent = 'That did not work in this browser. Nothing was made.'; return; }
       one.value = two.value = ''; const done = el('div', 'box'), copy = el('button', 'send', 'Copy my login link'), r = el('div', 'row'), m = say(el), shut = el('button', '', 'Close'); r.append(copy, shut); shut.onclick = close;
       copy.onclick = async () => { try { await navigator.clipboard.writeText(link); m.textContent = 'Copied. Paste it into a message to yourself.'; } catch { m.textContent = 'Copy this link: ' + link; } };
       done.append(el('p', '', 'Your login link is ready.'), r, m, el('p', 'dim', 'Keep your old link secret: it still opens this board without a password. A login link you made earlier keeps its earlier password.')); box.replaceChildren(done); copy.focus();

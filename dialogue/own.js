@@ -2,7 +2,7 @@
 // "tab <tab>" = "on|off <order> <name>". "who <tab> <person>" = a name. "own <line>" = "<a|b> <pieces> on|off <tab> <order> <person or ->".
 // The words lie in pieces under "own <line> a1" or "b1", as a mark holds only 100 letters. New words go into the free one of the two, and only then does
 // the line point at them: a lost connection never costs the words that were there. Nothing is ever erased, removed ones are only "off".
-import { cutNote } from './takes.js?v=11';
+import { cutNote } from './takes.js?v=12';
 export const WORDS = 300, HOW = 150, NAME = 40;
 const flat = (s, most) => [...String(s || '').replace(/\s+/g, ' ').trim()].slice(0, most).join('');
 

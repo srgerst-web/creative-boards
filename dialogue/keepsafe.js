@@ -1,0 +1,4 @@
+// A take that is not saved yet, kept in this browser until it is: a closed page, a crash or no internet loses nothing. Nothing in here ever leaves the browser by itself.
+const open = () => new Promise((yes, no) => { const r = indexedDB.open('unsaved-takes', 1); r.onupgradeneeded = () => r.result.createObjectStore('takes'); r.onsuccess = () => yes(r.result); r.onerror = no; });
+const run = async (how, f) => { try { const d = await open(); return await new Promise((yes, no) => { const t = d.transaction('takes', how), r = f(t.objectStore('takes')); t.oncomplete = () => { d.close(); yes(r.result); }; t.onerror = t.onabort = no; }); } catch { return null; } };
+export const keepSafe = (id, take) => run('readwrite', s => s.put(take, id)), letGo = id => run('readwrite', s => s.delete(id)), unsaved = async () => await run('readonly', s => s.getAll()) || [];
