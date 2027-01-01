@@ -1,7 +1,7 @@
 // The owner's side of the board: hear the recordings that came in, cleaned up, with the clearest one already picked.
 // Nothing here changes a recording. The raw file stays as it is in Drive; the cleaning happens while you listen.
-import { SHOWN, plain, place, value, mine as myVoice, pack, unpack, change, pitches } from './voice.js?v=16';
-import { makeOwn } from './own.js?v=16';
+import { SHOWN, plain, place, value, mine as myVoice, pack, unpack, change, pitches } from './voice.js?v=17';
+import { makeOwn } from './own.js?v=17';
 export const RATE = 48000, N = 1024, HOP = 256;
 const FRAME = 960;
 const db = v => 20 * Math.log10(v + 1e-9);
@@ -83,6 +83,20 @@ export function readIds(takes) {
 }
 
 // What the owner marks is kept beside the picks: up to 40 letters for the name, 100 for the words.
+// Kept takes, as many of a line as the owner likes: "ok <file>" = "yes <time> <the five slider numbers as they were then>" or "no <time>".
+// Before 1 Jan 2027 a line had one, in "send <line>" and "done <line>". Those are still read, and still written for the newest kept take, so that the old page and the file go on knowing which lines are settled.
+const okKey = id => 'ok ' + id.slice(-36);
+// takes: those of the line that are not deleted, oldest first. done: what the old marks say. voice: the sliders of now, for an old pick that did not remember its own.
+export function keptTakes(picks, l, takes, done, voice) {
+  const m = /^(\S+) (\d+) ((?:-?[\d.]+ ){4}-?[\d.]+)/.exec(picks['send ' + l.id] || ''), id = m ? m[1] : picks[l.id], old = done ? takes.find(t => t.id === id) || (m ? null : takes[0]) : null, out = [];
+  for (const t of takes) { const o = /^(yes|no) (\d+) ?(.*)$/.exec(picks[okKey(t.id)] || ''); if (o ? o[1] === 'yes' : t === old) out.push(o ? { t, at: o[2], voice: o[3] } : { t, at: m ? m[2] : (picks['done ' + l.id] || '').split(' ')[1] || '1', voice: m ? m[3] : voice }); }
+  return out;
+}
+// The marks that make "next" the kept takes of a line, written in this order: what is kept first, so a break in between never loses one. off: takes that are taken back.
+export function keepMarks(l, next, off = []) {
+  const m = {}; for (const k of next) m[okKey(k.t.id)] = 'yes ' + k.at + ' ' + k.voice; for (const t of off) m[okKey(t.id)] = 'no ' + Date.now();
+  const top = next.reduce((a, b) => a && +a.at > +b.at ? a : b, null); if (top) { m[l.id] = top.t.id; m['send ' + l.id] = top.t.id + ' ' + top.at + ' ' + top.voice + ' 1'; } m['done ' + l.id] = top ? 'yes ' + top.at : 'no ' + Date.now(); return m;
+}
 // A deleted take is only marked, "del <file>". The recording itself stays in Drive.
 const delKey = id => 'del ' + id.slice(-36);
 // A note may be longer than 100 letters, so it lies in up to four pieces: "note <line> 1" = "<time> 1/3 words". It counts only when all pieces carry the same time.
@@ -195,20 +209,20 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
 
   // What went to the game: only to hear, as it was sent, and the way back.
   function sentRack(box, l) {
-    const s = sentOf(l), t = takes.find(t => t.id === (s ? s.take : picks[l.id])) || (s ? null : takes.find(t => t.line === l.id)), r = el('div', 'rack'), row = el('div', 'row'), msg = el('p', 'msg'), main = el('button', '', 'Play'), back = el('button', '', 'Bring it back'), say = t => { msg.textContent = t; };
+    const s = sentOf(l), t = takes.find(t => t.id === (s ? s.take : picks[l.id])) || (s ? null : takes.find(t => t.line === l.id)), r = el('div', 'rack'), row = el('div', 'row'), msg = el('p', 'msg'), many = keptOf(l).length, main = el('button', '', 'Play'), back = el('button', '', many > 1 ? 'Bring all ' + many + ' back' : 'Bring it back'), say = t => { msg.textContent = t; };
     msg.setAttribute('role', 'status'); if (t) { chosenOf[l.id] = () => t; main.addEventListener('click', () => play(t.id, main, say, s)); row.append(main); } row.append(back);
-    r.append(el('p', 'dim', (t ? t.label + '. ' : '') + (s && game[l.id] === s.at ? 'In the game.' : 'On its way into the game.') + (l.own || l.done ? '' : ' Friends see the line until the next update.')), row, msg); if (told[l.id]) say(told[l.id]); box.append(r);
-    back.addEventListener('click', () => { told[l.id] = ''; toast.hidden = true; settleAs({ ['done ' + l.id]: 'no ' + Date.now() }).catch(() => { told[l.id] = 'Could not save that. Try again.'; draw(); }); });
+    r.append(el('p', 'dim', (t ? t.label + '. ' : '') + (many > 1 ? 'This is the newest of ' + many + ' kept takes, the others are on the front page. ' : '') + (s && String(game[l.id] || '').split(' ').includes(s.at) ? 'In the game.' : 'On its way into the game.') + (l.own || l.done ? '' : ' Friends see the line until the next update.')), row, msg); if (told[l.id]) say(told[l.id]); box.append(r);
+    back.addEventListener('click', () => { told[l.id] = ''; toast.hidden = true; settleAs(allBack(l)).catch(() => { told[l.id] = 'Could not save that. Try again.'; draw(); }); });
   }
   // Off the desk: this take, with the voice as it stands. The line leaves at once, the saving goes on behind it.
   const toast = el('div', 'toast'); toast.hidden = true; toast.setAttribute('role', 'status'); document.body.append(toast); let toasted;
   const left = p => p.lines.filter(l => !l.old && !isDone(l)).length, everyone = () => [...parts, ...own.tabs];
   function tellSent(l, words) { const n = left(now), b = el('button', '', 'Bring it back'); clearTimeout(toasted); toast.replaceChildren(el('span', '', words || 'Sent to the game. ' + (n ? n + ' left in ' + now.title + '.' : 'Nothing left in ' + now.title + '.'))); if (!words) toast.append(b); toast.hidden = false; toasted = setTimeout(() => { toast.hidden = true; }, 9000);
-    b.addEventListener('click', async () => { toast.hidden = true; await busy; settleAs({ ['done ' + l.id]: 'no ' + Date.now() }).catch(() => tellSent(l, 'Could not bring it back. Look under "Sent" and try again.')); }); }
+    b.addEventListener('click', async () => { toast.hidden = true; await busy; settleAs(allBack(l)).catch(() => tellSent(l, 'Could not bring it back. Look under "Sent" and try again.')); }); }
   let busy = null;
   async function submit(l, t) {
     const part = now, voice = pack(voiceOf(part, personOf(part, l.id))), at = Date.now(); told[l.id] = ''; let done; busy = new Promise(y => { done = y; });
-    const saved = settleAs({ [l.id]: t.id, ['send ' + l.id]: t.id + ' ' + at + ' ' + voice + ' 1', ['done ' + l.id]: 'yes ' + at }); if (now === part) tellSent(l);
+    const saved = settleAs(keepMarks(l, [...keptOf(l).filter(k => k.t.id !== t.id), { t, at, voice }])); if (now === part) tellSent(l);
     try { await saved; } catch { told[l.id] = 'This did not get through to the game. Check your internet and send it again.'; draw(); tellSent(l, 'That did not get through. The line is back on the page.'); } done();
   }
   // How many are left, on every tab and in words.
@@ -223,6 +237,8 @@ export function start({ code, api, el, bar, arrange, seen, game, parts, hooks })
     n.addEventListener('click', () => { d.remove(); from?.focus?.({ preventScroll: true }); }); y.addEventListener('click', async () => { y.disabled = n.disabled = true; msg.textContent = 'Deleting...'; try { await yes(); d.remove(); } catch { y.disabled = n.disabled = false; msg.textContent = 'Could not delete it. Try again.'; } });
     r.append(y, n); d.append(el('p', '', question), r, msg); at.append(d); n.focus({ preventScroll: true }); d.scrollIntoView({ block: 'nearest' });
   }
+  // What is kept of a line, by the same rule as on the front page.
+  const keptOf = l => { const part = everyone().find(p => p.lines.some(x => x.id === l.id)) || now; return keptTakes(picks, l, takes.filter(t => t.line === l.id), isDone(l), pack(voiceOf(part, personOf(part, l.id)))); }, allBack = l => keepMarks(l, [], keptOf(l).map(k => k.t));
   const told = {};
   function remover(t, say) {
     const b = el('button', '', 'Delete'); b.setAttribute('aria-label', 'Delete ' + t.label);

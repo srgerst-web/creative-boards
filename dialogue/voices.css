@@ -46,3 +46,5 @@ footer a,footer button{color:var(--dim);background:none;text-decoration:underlin
 @media(max-width:640px){.place{height:clamp(84px,calc(100vh - 690px),130px);margin:0 0 10px}#cast{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 0 12px}#cast button{flex:none}}
 .meter{position:relative;height:12px;margin:12px 0 0;border-radius:7px;overflow:hidden;background:linear-gradient(90deg,#3a312b 94%,#6b241b 94%);visibility:hidden}.meter.on{visibility:visible}.meter i{display:block;height:100%;background:#f2a444;transform:scaleX(0);transform-origin:0 50%}.meter.loud::after{content:"";position:absolute;top:0;right:0;bottom:0;width:6%;background:#ff3b22}.meter+.go{margin-top:8px}
 .rail{position:relative}.rail::before{content:"";position:absolute;left:calc(8px + var(--at)*(100% - 16px) - 1px);top:2px;bottom:2px;width:2px;background:var(--dim)}.rail input{position:relative;margin:0;display:block}
+.other{display:flex;flex-wrap:wrap;gap:0 10px;align-items:center;font-size:17px;color:var(--dim)}.other .del{padding:8px 0;font-size:17px}
+.other[hidden]{display:none}
