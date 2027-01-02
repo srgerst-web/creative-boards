@@ -323,7 +323,7 @@ $('rename').addEventListener('click', () => askName(showName));
     $('state').hidden = true;
     if (owner) $('board').hidden = false; else if (credit) { $('board').hidden = false; showName(); } else askName(showName);
     if (owner) (await import('./login.js?v=2')).offer($('account'), { el, code, inside: !!login });
-    if (owner) { ({ fromFile } = await import("./own.js?v=20")); takes = (await import("./takes.js?v=20")).start({ code, api: API, el, bar: $("hear"), arrange, seen: file.seen || {}, game: file.game || {}, parts: got.parts, hooks: { cast, show, line: boxFor, place: $("mine"), lines: $("lines") } }); takes.show(shown); }
+    if (owner) { ({ fromFile } = await import("./own.js?v=24")); takes = (await import("./takes.js?v=24")).start({ code, api: API, el, bar: $("hear"), arrange, seen: file.seen || {}, game: file.game || {}, parts: got.parts, hooks: { cast, show, line: boxFor, place: $("mine"), lines: $("lines") } }); takes.show(shown); }
   } catch { $('state').textContent = 'Could not open the board. Check your internet and load the page again.'; }
 })();
 </script>

@@ -24,7 +24,7 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:4px solid #ffe0
 .rec{background:var(--no);font-weight:600}
 .rec.on{background:#ffe07a;color:#100e0d}
 .say{color:var(--dim);margin-top:14px}
-.say:empty{display:none}
+.say{min-height:1.4em}
 .take{display:grid;grid-template-columns:112px 1fr auto auto;gap:12px;align-items:center;margin-top:14px}
 .play{background:var(--hot);color:#100e0d;font-weight:600;padding:8px 10px}
 .play.on{background:#ffe07a}
@@ -50,3 +50,11 @@ footer a,footer button{color:var(--dim);background:none;text-decoration:underlin
 .other[hidden]{display:none}
 #where,.at{color:var(--hot);font-size:18px;line-height:1.35;margin:0 0 12px}#where[hidden]{display:none}.at{margin:0 0 8px}
 @media(max-width:640px){#where,.at{font-size:16px;margin:0 0 8px}}
+.edit{border-radius:6px;cursor:text;outline:0;box-shadow:0 0 0 6px transparent}.edit:hover{background:#2f2823;box-shadow:0 0 0 6px #2f2823}.edit:focus{background:#171311;box-shadow:0 0 0 6px #171311,0 0 0 9px var(--hot)}
+.edit:empty::before{content:attr(data-hint);color:var(--dim);opacity:.75}.quote::before{content:"\201c"}.quote::after{content:"\201d"}.quote:empty::after{content:none}
+.how+.how{margin-top:6px}.lines{justify-content:space-between}.lines button:disabled{opacity:.4}
+.what small.older{color:#ffc46b}.undo{display:grid;grid-template-columns:1fr auto;gap:4px 16px;align-items:center}.undo small{color:var(--dim);font-size:17px;grid-row:2}.undo button{grid-row:1/3;grid-column:2}.undo p,.off p{overflow-wrap:anywhere}
+.off summary{cursor:pointer;color:var(--dim)}.off .row{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;margin-top:8px}
+.crew{border-top:1px solid #44362c;margin-top:18px;padding-top:12px}.crew small{display:block;font-size:17px;color:var(--hot);margin-bottom:6px}.crewnote{overflow-wrap:anywhere;font-size:19px}.card>.crew:first-child{border:0;margin:0;padding:0}.tabname{font:400 27px/1.2 Georgia,serif;overflow-wrap:anywhere}
+#cast .newtab{background:none;box-shadow:inset 0 0 0 1px #6f5a4a}.tabform{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.tabform input{flex:1 1 260px;background:#171311;border:2px solid #6f5a4a;padding:8px 16px}.tabform .say{flex-basis:100%;margin:0}.tabform .say:empty{display:none}
+.hint{display:block;font-size:17px;color:var(--hot);margin-bottom:6px}

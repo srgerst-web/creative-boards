@@ -1,7 +1,7 @@
 // The owner's side of the board: hear the recordings that came in, cleaned up, with the clearest one already picked.
 // Nothing here changes a recording. The raw file stays as it is in Drive; the cleaning happens while you listen.
-import { SHOWN, plain, place, value, mine as myVoice, pack, unpack, change, pitches } from './voice.js?v=20';
-import { makeOwn } from './own.js?v=20';
+import { SHOWN, plain, place, value, mine as myVoice, pack, unpack, change, pitches } from './voice.js?v=24';
+import { makeOwn } from './own.js?v=24';
 export const RATE = 48000, N = 1024, HOP = 256;
 const FRAME = 960;
 const db = v => 20 * Math.log10(v + 1e-9);
