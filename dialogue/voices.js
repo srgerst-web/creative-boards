@@ -1,13 +1,13 @@
 // The voices page, side "Lines": characters on top, one line at a time, its takes, the character's own sliders. Frozen like the Sounds board: a new wish fits in or goes elsewhere.
 // Nothing here changes a recording, and every mark is the one the old page knows: "<line>" = the picked take, "send <line>", "done <line>", "ok <take>" = kept, "del <take>", "voice <character>". Both pages can be used side by side.
-import { RATE, measure, spoken, finish, nameTakes, readIds, readNote, keptTakes, keepMarks } from './takes.js?v=17';
-import { SHOWN, plain, place, value, mine as myVoice, pack, unpack, pitches } from './voice.js?v=17';
-import { readOwn } from './own.js?v=17';
+import { RATE, measure, spoken, finish, nameTakes, readIds, readNote, keptTakes, keepMarks } from './takes.js?v=20';
+import { SHOWN, plain, place, value, mine as myVoice, pack, unpack, pitches } from './voice.js?v=20';
+import { readOwn } from './own.js?v=20';
 import { keepSafe, letGo, unsaved } from './keepsafe.js?v=13';
 const $ = id => document.getElementById(id), make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }, button = (cls, text, f) => { const b = make('button', cls, text); b.type = 'button'; b.onclick = f; return b; };
 // Where a character is when he speaks: one still from the game each, place/<character>.jpg. Nobody else has one.
-const PLACES = { helias: 'helias', keeper: 'keeper', prisoner: 'prisoner', far: 'far', dark: 'far', executioner: 'executioner' };
-const stills = {}, still = f => { const im = make('img', 'place'); im.alt = ''; im.width = 1280; im.height = 427; im.onerror = () => { im.hidden = true; im.dataset.gone = 1; }; im.src = 'place/' + f + '.jpg?v=1'; return im; };
+const PLACES = { helias: 'helias', keeper: 'keeper', prisoner: 'prisoner', far: 'far', dark: 'dark', executioner: 'executioner' };
+const stills = {}, still = f => { const im = make('img', 'place'); im.alt = ''; im.width = 1280; im.height = 427; im.onerror = () => { im.hidden = true; im.dataset.gone = 1; }; im.src = 'place/' + f + '.jpg?v=2'; return im; };
 // Record stays on the screen: under a long line the picture gets lower, and is left out when there is no room at all.
 const fit = im => { const rec = document.querySelector('.rec'); if (!im || !rec || im.dataset.gone) return;
   im.hidden = false; im.style.height = ''; const over = rec.getBoundingClientRect().bottom + scrollY + 10 - innerHeight; if (over <= 0) return;
@@ -55,14 +55,14 @@ export async function start(P) {
 
   // Recording. The owner's take is saved the moment it stops; a friend listens first and then sends it.
   let rec = null, starting = false, words = ''; const said = t => { words = t; const e = document.querySelector('#place .say'); if (e) e.textContent = t; };
-  // The bar above Record: how loud the microphone is right now, from its opening until Stop. A still bar means nothing is heard, a red end means too loud. It only listens to the same stream; nothing of it is kept.
+  // The bar above Record: how loud the microphone is right now, from its opening until Stop. A still bar means nothing is heard, a red end means almost too loud: it comes on 3.6 dB before the recording would clip, where the red part of the bar begins. It only listens to the same stream; nothing of it is kept.
   // If the browser does not let it listen, there is no bar at all: a bar that stands still for another reason would be a lie.
   function meter(stream) {
     let c, on = true, high = 0, red = 0, was = 0; const ears = [], wave = new Float32Array(4096), bar = () => document.querySelector('.meter');
     try { c = new AudioContext(); const s = c.createMediaStreamSource(stream), both = c.createChannelSplitter(2); s.connect(both); for (const i of [0, 1]) { const a = c.createAnalyser(); a.fftSize = 4096; both.connect(a, i); ears.push(a); } c.resume().catch(() => {}); } catch { c?.close(); return () => {}; }
     const step = now => { if (!on) return; requestAnimationFrame(step); const b = bar(); if (!b || c.state !== 'running') return; let top = 0; for (const a of ears) { a.getFloatTimeDomainData(wave); for (const v of wave) top = Math.max(top, Math.abs(v)); }
       // From -60 dB (empty) to 0 dB (full). It jumps up at once and falls back slowly.
-      const to = Math.max(0, Math.min(1, 1 + 20 * Math.log10(top + 1e-9) / 60)); high = Math.max(to, high - (now - was) / 1000 * 1.6); was = now; if (top > 0.89) red = now + 700; b.classList.add('on'); b.classList.toggle('loud', now < red); b.firstChild.style.transform = 'scaleX(' + high.toFixed(3) + ')'; };
+      const to = Math.max(0, Math.min(1, 1 + 20 * Math.log10(top + 1e-9) / 60)); high = Math.max(to, high - (now - was) / 1000 * 1.6); was = now; if (top > 0.66) red = now + 700; b.classList.add('on'); b.classList.toggle('loud', now < red); b.firstChild.style.transform = 'scaleX(' + high.toFixed(3) + ')'; };
     requestAnimationFrame(step); return () => { on = false; c.close(); bar()?.classList.remove('on', 'loud'); };
   }
   const meterBar = () => { const b = make('div', 'meter'); b.setAttribute('aria-hidden', 'true'); b.append(make('i')); return b; };
@@ -113,9 +113,10 @@ export async function start(P) {
 
   function draw() {
     const cast = $('cast'); cast.hidden = parts.length < 2; cast.replaceChildren(...parts.filter(p => lines(p).length).map(p => { const b = button('', p.title, () => { rec?.end(); stop(); part = p; goTo(at[p.id] ?? Math.max(0, lines(p).findIndex(l => !isDone(l)))); }), n = lines(p); b.setAttribute('aria-pressed', p === part); if (owner) b.append(make('span', '', n.filter(isDone).length + '/' + n.length)); return b; }));
-    const ls = lines(part), i = at[part.id] || 0, l = ls[i], card = make('section', 'card'); if (!l) { $('place').replaceChildren(make('p', 'words', 'Nothing to record here.')); return; }
+    // The place of this person stands only in the owner's file.
+    const ls = lines(part), i = at[part.id] || 0, l = ls[i], card = make('section', 'card'), spot = $('where'); spot.textContent = owner && part.where ? 'Where: ' + part.where : ''; spot.hidden = !spot.textContent; if (!l) { $('place').replaceChildren(make('p', 'words', 'Everything here is recorded. Thank you!')); return; }
     const act = /^\([^()]+\)[.!]?$/.test(l.words.trim()), doing = l.words.trim().replace(/^\(|\)[.!]?$/g, ''), top = make('div', 'top'), note = owner ? readNote(picks, l.id) : null, hint = l.how || P.TRICKS[part.id] || part.trick || ''; top.append(make('span', '', owner || parts.length > 1 ? personOf(l)?.title || l.says || part.title : part.title), make('span', '', 'Line ' + (i + 1) + ' of ' + ls.length));
-    card.append(top, make('p', 'words', act ? doing[0].toUpperCase() + doing.slice(1) : '\u201c' + l.words.trim().replace(/^["\u201c]|["\u201d]$/g, '') + '\u201d')); if (hint) card.append(make('p', 'how', hint)); const n = note && note.at > (l.noteAt || 0) ? note.words : l.note; if (n) card.append(make('p', 'note', n));
+    card.append(top, make('p', 'words', act ? doing[0].toUpperCase() + doing.slice(1) : '\u201c' + l.words.trim().replace(/^["\u201c]|["\u201d]$/g, '') + '\u201d')); if (owner && part.at?.[l.id]) card.append(make('p', 'at', 'Where, for this line: ' + part.at[l.id])); if (hint) card.append(make('p', 'how', hint)); const n = note && note.at > (l.noteAt || 0) ? note.words : l.note; if (n) card.append(make('p', 'note', n));
     const go = make('div', 'go'), r = button('rec', 'Record', record), b = button('', 'Back', () => goTo(i - 1)), x = button('', 'Next line', () => goTo(i + 1)); b.disabled = !i; x.disabled = i === ls.length - 1; go.append(r, b, x); const s = make('p', 'say', words); s.setAttribute('role', 'status'); card.append(meterBar(), go, s);
     const list = [...(owner ? takesOf(l) : []), ...(mineNow[l.id] || [])], out = [card];
     if (PLACES[part.id]) out.unshift(stills[part.id] ??= still(PLACES[part.id]));

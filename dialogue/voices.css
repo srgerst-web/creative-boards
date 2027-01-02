@@ -48,3 +48,5 @@ footer a,footer button{color:var(--dim);background:none;text-decoration:underlin
 .rail{position:relative}.rail::before{content:"";position:absolute;left:calc(8px + var(--at)*(100% - 16px) - 1px);top:2px;bottom:2px;width:2px;background:var(--dim)}.rail input{position:relative;margin:0;display:block}
 .other{display:flex;flex-wrap:wrap;gap:0 10px;align-items:center;font-size:17px;color:var(--dim)}.other .del{padding:8px 0;font-size:17px}
 .other[hidden]{display:none}
+#where,.at{color:var(--hot);font-size:18px;line-height:1.35;margin:0 0 12px}#where[hidden]{display:none}.at{margin:0 0 8px}
+@media(max-width:640px){#where,.at{font-size:16px;margin:0 0 8px}}

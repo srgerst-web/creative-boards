@@ -1,5 +1,5 @@
 // Small changes to a real voice: pitch, size of the throat, roughness, something dead underneath, distance.
-import { fft, N, HOP, HANN, RATE } from './takes.js?v=17';
+import { fft, N, HOP, HANN, RATE } from './takes.js?v=20';
 
 // The creative director, 1 Jan 2027: "theres only my voice and i change it, thats it". So nothing here changes a voice unseen: no pitch by itself, no tone or start of a character. Tone belongs to Systems, in the game.
 // Each slider: name, its two ends, lowest, highest, and where it does nothing. Everybody starts there. The far ends may sound like a monster: "the deep end can sound like a monster, just dont do it for me".

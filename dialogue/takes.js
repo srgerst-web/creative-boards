@@ -1,7 +1,7 @@
 // The owner's side of the board: hear the recordings that came in, cleaned up, with the clearest one already picked.
 // Nothing here changes a recording. The raw file stays as it is in Drive; the cleaning happens while you listen.
-import { SHOWN, plain, place, value, mine as myVoice, pack, unpack, change, pitches } from './voice.js?v=17';
-import { makeOwn } from './own.js?v=17';
+import { SHOWN, plain, place, value, mine as myVoice, pack, unpack, change, pitches } from './voice.js?v=20';
+import { makeOwn } from './own.js?v=20';
 export const RATE = 48000, N = 1024, HOP = 256;
 const FRAME = 960;
 const db = v => 20 * Math.log10(v + 1e-9);
@@ -42,27 +42,17 @@ export function fft(re, im, back) {
   if (back) for (let i = 0; i < N; i++) { re[i] /= N; im[i] /= N; }
 }
 
-// How loud the talking is, in dB. Pauses do not count, and neither does rumble, so every line can be set to the same strength.
-export function loudness(x) {
-  const y = new Float32Array(x.length); let a = 0, p = 0;
-  for (let i = 0; i < x.length; i++) { a = 0.985 * (a + x[i] - p); p = x[i]; y[i] = a; }
-  const l = levels(y); let top = -200, s = 0, n = 0; for (const v of l) top = Math.max(top, v);
-  for (const v of l) if (v > top - 25) { s += 10 ** (v / 10); n++; }
-  return 10 * Math.log10(s / n + 1e-12);
-}
-
-// Every take is played equally loud, and that is one turn of the volume for the whole take: nothing is pressed or cut. Only where a peak would not fit it stays a little quieter.
-function even(x) {
-  let top = 1e-6; for (const v of x) top = Math.max(top, Math.abs(v));
-  const g = Math.min(10 ** (Math.min(45, -23 - loudness(x)) / 20), 0.98 / top), n = x.length, b = new OfflineAudioContext(1, 1, RATE).createBuffer(1, Math.max(1, n), RATE);
-  b.copyToChannel(x.map((v, i) => v * g * Math.min(1, i / 240, (n - 1 - i) / 240)), 0); return b;
+// Nothing is ever turned up here. The creative director, 1 Jan 2027: "it shouldnt be turning any of them up, thats reliquarys job man. I get raw, clean recording - i change my voice, and then i click keep". Only if the sliders push a peak past full scale is the whole take turned down to fit, or it would crackle.
+function asIs(x) {
+  let top = 1; for (const v of x) top = Math.max(top, Math.abs(v));
+  const b = new OfflineAudioContext(1, 1, RATE).createBuffer(1, Math.max(1, x.length), RATE); b.copyToChannel(top > 1 ? x.map(v => v / top) : x, 0); return b;
 }
 
 // The recording as it is. The page does nothing to it: cleaning is Reliquary's, on the way into the game.
-export const spoken = raw => even(raw);
+export const spoken = raw => asIs(raw);
 
 // The recording with the sliders they moved themselves, and nothing else.
-export const finish = async (raw, v) => even(plain(v) ? raw : change(raw, v));
+export const finish = async (raw, v) => asIs(plain(v) ? raw : change(raw, v));
 
 // A file carries "Name 123456": the name for the credits and the number of that phone. Older ones carry only "voice 1234".
 // An old one gets a name only when the same phone has sent exactly one name since. Nothing is guessed.
